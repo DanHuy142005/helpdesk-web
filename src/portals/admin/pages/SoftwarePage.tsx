@@ -131,6 +131,10 @@ export function AdminSoftwarePage() {
           onRowClick={(s) => actions.editEntity("software", s.id)}
           columns={columns}
           rows={software}
+          filters={[
+            { label: "Loại license", value: (item) => item.type },
+            { label: "Nhà cung cấp", value: (item) => item.vendor || "Chưa ghi nhà cung cấp" },
+          ]}
           getRowKey={(s) => s.name}
           searchText={(s) => `${s.name} ${s.vendor}`}
           searchPlaceholder="Tìm phần mềm, nhà cung cấp..."

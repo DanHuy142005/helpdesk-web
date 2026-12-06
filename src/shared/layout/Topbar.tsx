@@ -1,4 +1,4 @@
-import { Bell, CalendarDays, Menu, PanelLeft, RefreshCw, Search } from "lucide-react";
+import { Bell, CalendarDays, Menu, PanelLeft, Search } from "lucide-react";
 
 import type { PortalConfig } from "../types";
 import { UserAvatar } from "../components/UserAvatar";
@@ -57,23 +57,6 @@ export function Topbar({ config, onToggleSidebar, onOpenMobile }: TopbarProps) {
           Enter
         </kbd>
       </label>
-
-      <button
-        type="button"
-        onClick={() => void workspace.refetch()}
-        className="card-surface hidden items-center gap-3 px-4 text-left xl:flex"
-      >
-        <span className="grid size-8 place-items-center rounded-lg bg-surface text-muted-foreground">
-          <RefreshCw className="size-4" />
-        </span>
-        <div className="leading-tight">
-          <p className="text-sm font-semibold">Đồng bộ</p>
-          <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
-            {workspace.isFetching ? "Đang tải…" : workspace.error ? "Lỗi kết nối" : "Đã đồng bộ"}{" "}
-            <span className="size-1.5 rounded-full bg-success" />
-          </p>
-        </div>
-      </button>
 
       <div className="card-surface hidden items-center gap-1 px-2 sm:flex">
         <IconButton label="Lịch" onClick={() => actions.openPanel({ type: "calendar" })}>

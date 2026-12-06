@@ -117,8 +117,8 @@ async function event(
       ticket.assignee_id,
       JSON.stringify(details),
       ticket.requester_id,
-      ["create", "reopen", "return-to-helpdesk", "withdraw"].includes(action),
-      `${ticket.id}: ${ticket.title} — ${action === "assign" ? "Admin đã phân công người xử lý" : action === "return-to-helpdesk" ? "Chờ Admin phân công Helpdesk" : ticket.status}`,
+      ["create", "reopen", "withdraw"].includes(action),
+      `${ticket.id}: ${ticket.title} — ${action === "assign" ? "Admin đã phân công người xử lý" : action === "return-to-helpdesk" ? "Technician đã chuyển trực tiếp cho Helpdesk" : ticket.status}`,
     ],
   );
 }
@@ -203,6 +203,13 @@ export function ticketRouter(pool) {
     });
     res.status(201).json(ticket);
   });
+  router.get("/helpdesk-assignees", async (req, res) => {
+    assert(req.user.role === "technician", 403, "Chỉ Technician được chọn người nhận bàn giao.");
+    const { rows } = await pool.query(
+      "SELECT id,code,name FROM users WHERE role='helpdesk' AND active ORDER BY name,code",
+    );
+    res.json(rows);
+  });
   router.get("/:id", async (req, res) => {
     const scope = ticketScope(req.user, "t", 2);
     // The ticket scope limits non-admin readers to the participants in this conversation.
@@ -263,11 +270,7 @@ export function ticketRouter(pool) {
   const performAction = (forcedAction) => async (req, res) => {
     const action = forcedAction || req.body?.action;
     if (["accept", "escalate"].includes(action))
-      assert(
-        false,
-        403,
-        "Không được tự nhận hoặc chuyển người xử lý. Chỉ Admin được phân công Ticket.",
-      );
+      assert(false, 403, "Không được tự nhận hoặc phân công Ticket qua thao tác này.");
     if (action === "assign")
       assert(req.user.role === "admin", 403, "Chỉ Admin được phân công Ticket.");
     else if (action === "withdraw")
@@ -282,7 +285,7 @@ export function ticketRouter(pool) {
       assert(
         req.user.role === "technician",
         403,
-        "Chỉ Technician được trả Ticket về hàng đợi Helpdesk.",
+        "Chỉ Technician được chuyển Ticket cho Helpdesk.",
       );
     else if (!["confirm", "reopen"].includes(action))
       assert(
@@ -294,10 +297,16 @@ export function ticketRouter(pool) {
       forcedAction ? { ...req.body, action: forcedAction } : req.body,
     );
     assert(
-      !input.assigneeId || action === "assign",
+      !input.assigneeId || ["assign", "return-to-helpdesk"].includes(action),
       403,
-      "Chỉ Admin được chọn người xử lý qua thao tác phân công.",
+      "Thao tác này không cho phép đổi người xử lý.",
     );
+    if (action === "return-to-helpdesk")
+      assert(
+        input.priority === undefined && input.category === undefined && input.assetId === undefined,
+        403,
+        "Technician không được thay đổi phân loại khi chuyển Ticket.",
+      );
     const updated = await transaction(pool, async (client) => {
       const ticket = await getTicket(client, req.user, req.params.id, true);
       assert(
@@ -393,16 +402,25 @@ export function ticketRouter(pool) {
           assert(
             technician && owner,
             403,
-            "Chỉ Technician đang phụ trách được trả Ticket về Helpdesk.",
+            "Chỉ Technician đang phụ trách được chuyển Ticket cho Helpdesk.",
           );
           assert(ticket.status !== "Đã đóng", 409, "Ticket đã đóng.");
-          assert(input.note.length >= 10, 400, "Nhập lý do trả về Helpdesk ít nhất 10 ký tự.");
-          ticket.assignee_id = null;
-          ticket.assigned_by = null;
-          ticket.queue_role = "helpdesk";
-          ticket.status = "Mới";
+          assert(input.note.length >= 10, 400, "Nhập lý do chuyển ít nhất 10 ký tự.");
+          assert(input.assigneeId, 400, "Chọn nhân viên Helpdesk nhận Ticket.");
+          const { rows } = await client.query(
+            "SELECT id FROM users WHERE id=$1 AND role='helpdesk' AND active FOR SHARE",
+            [input.assigneeId],
+          );
+          assert(rows.length, 400, "Người nhận phải là nhân viên Helpdesk đang hoạt động.");
+          ticket.assignee_id = input.assigneeId;
+          ticket.assigned_by = req.user.id;
+          ticket.queue_role = null;
+          ticket.status = "Đang xử lý";
+          ticket.accepted_at ||= new Date();
           ticket.solution = "";
           ticket.resolved_at = null;
+          ticket.sla_alert_due_at = null;
+          ticket.sla_alert_assignee_id = null;
           break;
         }
         case "start":

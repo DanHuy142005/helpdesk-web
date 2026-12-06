@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,8 +13,8 @@ import {
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
 import { useActions } from "../api/Actions";
-import { useWrite } from "../api/client";
-import type { ApiTicket } from "../api/types";
+import { api, useWorkspace, useWrite } from "../api/client";
+import type { ApiTicket, ApiUser } from "../api/types";
 import { Field } from "./Field";
 import { AutoCloseNotice } from "./TicketSla";
 
@@ -324,26 +325,44 @@ export function ReturnToHelpdesk({
   compact?: boolean;
 }) {
   const [reason, setReason] = useState(""),
-    [pending, setPending] = useState(false);
+    [pending, setPending] = useState(false),
+    [recipient, setRecipient] = useState("");
   const write = useWrite(),
     actions = useActions();
-  if (ticket.status === "Đã đóng") return null;
+  const { data: workspace } = useWorkspace();
+  const user = workspace?.user;
+  const canTransfer =
+    user?.role === "technician" &&
+    ticket.assignee_id === user.id &&
+    !["Đã đóng", "Đã thu hồi"].includes(ticket.status);
+  const helpdesk = useQuery({
+    queryKey: ["helpdesk-assignees", user?.id],
+    queryFn: ({ signal }) =>
+      api<Pick<ApiUser, "id" | "code" | "name">[]>("/tickets/helpdesk-assignees", { signal }),
+    enabled: canTransfer,
+    staleTime: 30_000,
+    retry: false,
+  });
+  if (!canTransfer) return null;
+  const selected = helpdesk.data?.find((person) => person.id === recipient);
   return (
     <form
       className="space-y-3 rounded-xl border p-4"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (pending || reason.trim().length < 10) return;
+        if (pending || !selected || reason.trim().length < 10) return;
         setPending(true);
         try {
           await write(`/tickets/${ticket.id}/return-to-helpdesk`, {
             version: ticket.version,
             note: reason,
+            assigneeId: selected.id,
           });
           setReason("");
+          setRecipient("");
           actions.notify(
-            "Đã chuyển yêu cầu cho Admin",
-            "Admin sẽ phân công nhân viên Helpdesk tiếp tục xử lý yêu cầu.",
+            "Đã chuyển yêu cầu cho Helpdesk",
+            `${selected.name} đã được giao xử lý yêu cầu ${ticket.id}.`,
           );
         } catch {
         } finally {
@@ -351,9 +370,39 @@ export function ReturnToHelpdesk({
         }
       }}
     >
+      <Field label="Nhân viên Helpdesk nhận Ticket">
+        <select
+          className="field"
+          value={recipient}
+          onChange={(event) => setRecipient(event.target.value)}
+          disabled={pending || !helpdesk.data?.length}
+          required
+        >
+          <option value="" disabled>
+            {helpdesk.isPending
+              ? "Đang tải danh sách…"
+              : helpdesk.data?.length
+                ? "Chọn nhân viên Helpdesk"
+                : "Chưa có người nhận"}
+          </option>
+          {helpdesk.data?.map((person) => (
+            <option key={person.id} value={person.id}>
+              {person.name} · {person.code}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {helpdesk.error && (
+        <span role="alert" className="block text-sm text-danger">
+          {helpdesk.error.message}{" "}
+          <Button type="button" variant="link" onClick={() => void helpdesk.refetch()}>
+            Thử lại
+          </Button>
+        </span>
+      )}
       <Field
         label={compact ? "Ghi chú / kết quả / lý do chuyển" : "Lý do chuyển cho Helpdesk"}
-        hint="Nhập lý do để Admin phân công Helpdesk tiếp tục hỗ trợ."
+        hint="Ghi lý do và các bước đã thử để người nhận tiếp tục xử lý."
       >
         <textarea
           aria-label="Lý do chuyển cho Helpdesk"
@@ -367,8 +416,12 @@ export function ReturnToHelpdesk({
           disabled={pending}
         />
       </Field>
-      <Button type="submit" variant="outline" disabled={pending || reason.trim().length < 10}>
-        Chuyển cho Helpdesk
+      <Button
+        type="submit"
+        variant="outline"
+        disabled={pending || !selected || reason.trim().length < 10}
+      >
+        {pending ? "Đang chuyển…" : "Chuyển cho Helpdesk"}
       </Button>
     </form>
   );

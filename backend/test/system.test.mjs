@@ -161,7 +161,7 @@ test("Helpdesk resolves simple incident, only requester confirms closure, feedba
   assert(result.body.events.some((e) => e.action === "confirm"));
   assert(result.body.solution.length > 10);
 });
-test("Admin assigns Technician; return to Helpdesk queue, Admin reassigns, requester rejects and confirms", async () => {
+test("Admin assigns Technician, who hands off to Helpdesk before the requester confirms", async () => {
   let t = await create();
   t = await act(accounts.admin, t, "assign", {
     priority: "Trung bình",
@@ -181,18 +181,18 @@ test("Admin assigns Technician; return to Helpdesk queue, Admin reassigns, reque
   });
   assert.equal(t.status, "Đang xử lý");
   t = await act(accounts.technician, t, "return-to-helpdesk", {
+    assigneeId: accounts.helpdesk.id,
     note: "Cần Helpdesk phối hợp kiểm tra tại máy người dùng.",
   });
-  assert.equal(t.assignee_id, null);
-  assert.equal(t.queue_role, "helpdesk");
-  t = await act(accounts.admin, t, "assign", { assigneeId: accounts.helpdesk.id });
+  assert.equal(t.assignee_id, accounts.helpdesk.id);
+  assert.equal(t.queue_role, null);
   t = await act(accounts.helpdesk, t, "resolve", {
     note: "Đã thay thế cáp và kiểm thử lại hoàn tất.",
   });
   t = await act(accounts.user, t, "confirm");
   const detail = await accounts.user.agent.get("/api/tickets/" + t.id).expect(200);
   assert(detail.body.events.some((event) => event.action === "return-to-helpdesk"));
-  assert.equal(detail.body.events.filter((event) => event.action === "assign").length, 2);
+  assert.equal(detail.body.events.filter((event) => event.action === "assign").length, 1);
 });
 test("Concurrent Admin assignment has one winner and one assignment event", async () => {
   const t = await create();
@@ -272,7 +272,7 @@ test("Technician internal notes remain private; Helpdesk has no internal-note ac
     .expect(200);
   assert.equal(helpdeskDetail.body.comments.length, 0);
 });
-test("Only Admin assigns; legacy self-accept/escalation and assignee injection are forbidden", async () => {
+test("Only Admin can use general assignment; self-accept and assignee injection are forbidden", async () => {
   const t = await create();
   for (const account of [accounts.helpdesk, accounts.technician, accounts.user]) {
     await call(account, "post", `/tickets/${t.id}/assign`, {
@@ -326,7 +326,7 @@ test("Only Admin assigns; legacy self-accept/escalation and assignee injection a
   assert.equal(detail.events.filter((event) => event.action === "assign").length, 1);
 });
 
-test("Technician returns only own ticket with reason; queue requires Admin to assign a Helpdesk", async () => {
+test("Technician transfers only own ticket with a reason to an active Helpdesk without reclassifying", async () => {
   let t = await act(accounts.admin, await create(), "assign", {
     priority: "Trung bình",
     category: "Phần cứng",
@@ -335,10 +335,12 @@ test("Technician returns only own ticket with reason; queue requires Admin to as
   });
   await call(accounts.technician2, "post", `/tickets/${t.id}/return-to-helpdesk`, {
     version: t.version,
+    assigneeId: accounts.helpdesk.id,
     note: "Ticket không thuộc tôi.",
   }).expect(404);
   await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
     version: t.version,
+    assigneeId: accounts.helpdesk.id,
     note: "",
   }).expect(400);
   await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
@@ -349,39 +351,64 @@ test("Technician returns only own ticket with reason; queue requires Admin to as
     assetId: null,
     assigneeId: accounts.helpdesk.id,
   }).expect(403);
-  const response = await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
+  const before = t;
+  const handoff = {
     version: t.version,
     note: "Cần Helpdesk hỗ trợ người dùng tại văn phòng.",
+  };
+  await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, handoff).expect(
+    400,
+  );
+  await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
+    ...handoff,
+    assigneeId: accounts.technician2.id,
+  }).expect(400);
+  const inactive = randomUUID();
+  await pool.query(
+    `INSERT INTO users(id,code,name,email,password_hash,role,active)
+     SELECT $1,'NV-HD-INACTIVE','Helpdesk ngừng hoạt động','inactive-helpdesk@nexdesk.invalid',
+            password_hash,'helpdesk',false
+     FROM users WHERE id=$2`,
+    [inactive, accounts.helpdesk.id],
+  );
+  await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
+    ...handoff,
+    assigneeId: inactive,
+  }).expect(400);
+  const candidates = await accounts.technician.agent
+    .get("/api/tickets/helpdesk-assignees")
+    .expect(200);
+  assert.deepEqual(
+    candidates.body.map(({ id }) => id).sort(),
+    [accounts.helpdesk.id, accounts.helpdesk2.id].sort(),
+  );
+  assert(candidates.body.every((person) => Object.keys(person).sort().join() === "code,id,name"));
+  await accounts.user.agent.get("/api/tickets/helpdesk-assignees").expect(403);
+  const response = await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
+    ...handoff,
+    assigneeId: accounts.helpdesk.id,
   }).expect(200);
   t = response.body;
-  assert.equal(t.status, "Mới");
-  assert.equal(t.assignee_id, null);
-  assert.equal(t.queue_role, "helpdesk");
   await accounts.technician.agent.get(`/api/tickets/${t.id}`).expect(404);
-  await accounts.helpdesk.agent.get(`/api/tickets/${t.id}`).expect(404);
-  await call(accounts.admin, "post", `/tickets/${t.id}/assign`, {
-    version: t.version,
-    priority: "Trung bình",
-    category: "Phần cứng",
-    assetId: null,
-    assigneeId: accounts.technician2.id,
-  }).expect(409);
-  t = (
-    await call(accounts.admin, "post", `/tickets/${t.id}/assign`, {
-      version: t.version,
-      priority: "Trung bình",
-      category: "Phần cứng",
-      assetId: null,
-      assigneeId: accounts.helpdesk.id,
-    }).expect(200)
-  ).body;
+  await accounts.helpdesk.agent.get(`/api/tickets/${t.id}`).expect(200);
+  await accounts.helpdesk2.agent.get(`/api/tickets/${t.id}`).expect(404);
+  assert.equal(t.assignee_id, accounts.helpdesk.id);
   assert.equal(t.queue_role, null);
-  assert.equal(t.assigned_by, accounts.admin.id);
+  assert.equal(t.assigned_by, accounts.technician.id);
   assert.equal(t.status, "Đang xử lý");
+  for (const key of ["priority", "category", "asset_id", "classified_by", "due_at"])
+    assert.equal(t[key], before[key], key);
   const detail = (await accounts.admin.agent.get(`/api/tickets/${t.id}`).expect(200)).body;
   const returned = detail.events.find((event) => event.action === "return-to-helpdesk");
   assert.equal(returned.actor_id, accounts.technician.id);
+  assert.equal(returned.assignee_id, accounts.helpdesk.id);
   assert(returned.note.length > 10 && returned.created_at);
+  const received = (await accounts.helpdesk.agent.get("/api/workspace").expect(200)).body
+    .notifications;
+  assert(
+    received.some((item) => item.ticket_id === t.id && item.message.includes("chuyển trực tiếp")),
+  );
+  await pool.query("DELETE FROM users WHERE id=$1", [inactive]);
 });
 
 test("Private ticket chat persists across reassignment and excludes Admin and former/unassigned staff", async () => {
@@ -418,9 +445,9 @@ test("Private ticket chat persists across reassignment and excludes Admin and fo
   const audit = (await accounts.admin.agent.get("/api/reports").expect(200)).body;
   assert(!JSON.stringify(audit).includes(secret));
   t = await act(accounts.technician, t, "return-to-helpdesk", {
+    assigneeId: accounts.helpdesk.id,
     note: "Nhờ Helpdesk tiếp tục kiểm tra tài khoản người dùng.",
   });
-  t = await act(accounts.admin, t, "assign", { assigneeId: accounts.helpdesk.id });
   const thread = (await accounts.helpdesk.agent.get(`/api/tickets/${t.id}/messages`).expect(200))
     .body;
   assert.equal(thread.length, 2);
@@ -536,7 +563,7 @@ test("Migration upgrades old conversations without losing internal notes and is 
         .access_level,
       "draft_public",
     );
-    assert.equal((await legacy.query("SELECT * FROM schema_versions")).rows.length, 7);
+    assert.equal((await legacy.query("SELECT * FROM schema_versions")).rows.length, 8);
   } finally {
     await legacy.end();
     await adminPool.query(`DROP SCHEMA ${legacySchema} CASCADE`);
@@ -565,7 +592,7 @@ test("Attachment type checks and download ownership", async () => {
     .expect(400);
 });
 
-test("Requester can withdraw a new ticket once and cannot withdraw a ticket returned to the queue", async () => {
+test("Requester can withdraw a new ticket once and cannot withdraw a previously assigned ticket", async () => {
   const ticket = await create();
   const path = `/tickets/${ticket.id}/actions`;
   const withdraw = { action: "withdraw", version: ticket.version };
@@ -611,10 +638,11 @@ test("Requester can withdraw a new ticket once and cannot withdraw a ticket retu
     }).expect(409);
   await tryWithdraw();
   previouslyAssigned = await act(accounts.technician, previouslyAssigned, "return-to-helpdesk", {
-    note: "Chuyển lại hàng đợi để Helpdesk tiếp tục hỗ trợ.",
+    assigneeId: accounts.helpdesk.id,
+    note: "Chuyển cho Helpdesk tiếp tục hỗ trợ.",
   });
-  assert.equal(previouslyAssigned.status, "Mới");
-  assert.equal(previouslyAssigned.assignee_id, null);
+  assert.equal(previouslyAssigned.status, "Đang xử lý");
+  assert.equal(previouslyAssigned.assignee_id, accounts.helpdesk.id);
   await tryWithdraw();
 });
 

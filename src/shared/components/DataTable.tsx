@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
+import { useListFilters, type ListFilterDefinition } from "./ListFilters";
 
 export interface Column<T> {
   key: string;
@@ -23,6 +24,8 @@ interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   selectedKey?: string;
   tableClassName?: string;
+  filters?: ListFilterDefinition<T>[];
+  filterScope?: string;
 }
 
 export function DataTable<T>({
@@ -36,18 +39,21 @@ export function DataTable<T>({
   onRowClick,
   selectedKey,
   tableClassName,
+  filters,
+  filterScope,
 }: DataTableProps<T>) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const facets = useListFilters(rows, filters);
   const filtered = useMemo(() => {
-    if (!searchText || !query.trim()) return rows;
-    const q = query.toLowerCase();
-    return rows.filter((r) => searchText(r).toLowerCase().includes(q));
-  }, [rows, query, searchText]);
+    const q = query.trim().toLowerCase();
+    if (!searchText || !q) return facets.rows;
+    return facets.rows.filter((r) => searchText(r).toLowerCase().includes(q));
+  }, [facets.rows, query, searchText]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / 10));
   const currentPage = Math.min(page, pageCount);
   const visible = filtered.slice((currentPage - 1) * 10, currentPage * 10);
-  useEffect(() => setPage(1), [query]);
+  useEffect(() => setPage(1), [query, facets.values, filterScope]);
 
   const align = (a?: Column<T>["align"]) =>
     a === "right" ? "text-right" : a === "center" ? "text-center" : "text-left";
@@ -72,6 +78,7 @@ export function DataTable<T>({
           {toolbar && <div className="flex flex-wrap items-center gap-2">{toolbar}</div>}
         </div>
       )}
+      {facets.control && <div className="mb-4">{facets.control}</div>}
 
       <div className="scrollbar-thin overflow-x-auto">
         <table

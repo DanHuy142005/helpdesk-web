@@ -110,6 +110,11 @@ export function TechnicianResultsPage() {
           onRowClick={(t) => actions.openTicket(t.id)}
           columns={columns}
           rows={results}
+          filters={[
+            { label: "Loại yêu cầu", value: (t) => t.category },
+            { label: "Trạng thái", value: (t) => t.status },
+            { label: "Đánh giá", value: (t) => (t.rating ? `${t.rating} sao` : "Chưa đánh giá") },
+          ]}
           getRowKey={(r) => r.id}
           searchText={(r) => `${r.id} ${r.title} ${r.solution}`}
           searchPlaceholder="Tìm theo sự cố, giải pháp..."

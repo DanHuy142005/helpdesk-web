@@ -11,6 +11,7 @@ export * from "./components/KpiCard";
 export * from "./components/OverviewHero";
 export * from "./components/StatusBadge";
 export * from "./components/DataTable";
+export * from "./components/ListFilters";
 export * from "./components/PillTabs";
 export * from "./components/Progress";
 export * from "./components/Field";

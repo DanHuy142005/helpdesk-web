@@ -7,10 +7,13 @@ import { seed } from "../backend/seed.mjs";
 import { createApp } from "../backend/app.mjs";
 import { startTicketMaintenance } from "../backend/maintenance.mjs";
 import { createServer } from "node:net";
+import { once } from "node:events";
 import { startCloudflare } from "./cloudflare.mjs";
+import { buildLocalWeb, localWeb, openLocalBrowser } from "./local-web.mjs";
 
 const args = process.argv.slice(2);
 const useCloudflare = args.includes("--cloudflare");
+const useBuiltWeb = args.includes("--built");
 async function freePort(start) {
   for (let port = start; port <= Math.min(65535, start + 100); port++) {
     const available = await new Promise((done) => {
@@ -29,6 +32,7 @@ const apiPort = process.env.API_PORT ? Number(process.env.API_PORT) : await free
 let db,
   pool,
   server,
+  webServer,
   web,
   tunnel,
   stopMaintenance,
@@ -38,6 +42,7 @@ async function stop(code = 0) {
   stopping = true;
   tunnel?.kill();
   web?.kill("SIGTERM");
+  if (webServer) await new Promise((done) => webServer.close(done));
   if (server) await new Promise((done) => server.close(done));
   await stopMaintenance?.();
   await pool?.end();
@@ -57,6 +62,14 @@ try {
     if (created) console.log("Tai khoan demo: .runtime/demo-accounts.json");
   }
   const localOrigins = [`http://127.0.0.1:${port}`, `http://localhost:${port}`];
+  const output = resolve(".runtime/local-web", String(port));
+  if (useBuiltWeb) {
+    console.log("Dang tao ban web de chay tren Windows...");
+    web = buildLocalWeb(output);
+    const [code] = await once(web, "exit");
+    web = undefined;
+    if (code !== 0) throw new Error("Khong tao duoc ban web. Xem loi build o phia tren.");
+  }
   let publicOrigin;
   if (useCloudflare) {
     console.log("Dang xin link Cloudflare Tunnel...");
@@ -69,42 +82,57 @@ try {
       void stop(1);
     });
   }
-  server = createApp(pool, {
+  const app = createApp(pool, {
     origins: publicOrigin
       ? [...localOrigins, publicOrigin]
-      : process.env.APP_ORIGIN?.split(",") || localOrigins,
-  }).listen(apiPort, "127.0.0.1");
+      : [...localOrigins, ...(process.env.APP_ORIGIN?.split(",") || [])],
+  });
+  server = app.listen(apiPort, "127.0.0.1");
   await new Promise((done, reject) => {
     server.once("listening", done);
     server.once("error", reject);
   });
   console.log(`NexDesk API ready: http://127.0.0.1:${apiPort}`);
   stopMaintenance = startTicketMaintenance(pool);
-  web = spawn(
-    process.execPath,
-    [
-      resolve("node_modules/vite/bin/vite.js"),
-      "dev",
-      "--host",
-      "127.0.0.1",
-      "--port",
-      String(port),
-      "--strictPort",
-      ...(args.includes("--open") ? ["--open"] : []),
-    ],
-    {
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        API_PORT: String(apiPort),
-        ...(publicOrigin
-          ? { __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: new URL(publicOrigin).hostname }
-          : {}),
+  if (useBuiltWeb) {
+    const frontend = await localWeb(output, app, [
+      ...localOrigins,
+      ...(publicOrigin ? [publicOrigin] : []),
+    ]);
+    webServer = frontend.listen(port, "127.0.0.1");
+    await once(webServer, "listening");
+    const response = await fetch(localOrigins[0], { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) throw new Error(`Giao dien khoi dong loi (HTTP ${response.status}).`);
+    await response.text();
+    console.log(`Local: ${localOrigins[0]}`);
+    if (args.includes("--open")) openLocalBrowser(localOrigins[0]);
+  } else {
+    web = spawn(
+      process.execPath,
+      [
+        resolve("node_modules/vite/bin/vite.js"),
+        "dev",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--strictPort",
+        ...(args.includes("--open") ? ["--open"] : []),
+      ],
+      {
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          API_PORT: String(apiPort),
+          ...(publicOrigin
+            ? { __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: new URL(publicOrigin).hostname }
+            : {}),
+        },
       },
-    },
-  );
-  web.on("exit", (code) => stop(code || 0));
-  web.on("error", () => stop(1));
+    );
+    web.on("exit", (code) => stop(code || 0));
+    web.on("error", () => stop(1));
+  }
   if (publicOrigin) {
     for (let attempt = 0; attempt < 50; attempt++) {
       const response = await fetch(`${localOrigins[0]}/api/health`, {
@@ -121,6 +149,6 @@ try {
     }
   }
 } catch (error) {
-  console.error("Khong the khoi dong:", error.message);
+  if (!stopping) console.error("Khong the khoi dong:", error.message);
   await stop(1);
 }

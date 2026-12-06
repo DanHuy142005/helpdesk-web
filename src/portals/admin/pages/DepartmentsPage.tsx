@@ -9,6 +9,7 @@ import {
   ProgressBar,
   SectionCard,
   UserAvatar,
+  useListFilters,
   chartColors as c,
 } from "@/shared";
 
@@ -16,6 +17,7 @@ export function AdminDepartmentsPage() {
   const { departments, stats, workspace } = usePortalData();
   const actions = useActions();
   const write = useWrite();
+  const filter = useListFilters(departments, [{ label: "Phòng ban", value: (d) => d.name }]);
   const chartData = departments.map((d) => ({
     name: d.code,
     nhanVien: d.staff,
@@ -35,8 +37,9 @@ export function AdminDepartmentsPage() {
         }
       />
 
+      {filter.control}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {departments.map((d) => (
+        {filter.rows.map((d) => (
           <div
             key={d.code}
             role="button"

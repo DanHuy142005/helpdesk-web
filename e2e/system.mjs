@@ -242,7 +242,7 @@ try {
   assert.equal(await tech.getByRole("button", { name: "Chi tiết & chat", exact: true }).count(), 0);
   await techRow.click();
   const techDetails = tech.getByRole("dialog");
-  assert.equal(await techDetails.getByRole("combobox").count(), 0);
+  await expect(techDetails.getByLabel("Nhân viên Helpdesk nhận Ticket")).toBeVisible();
   await expect(techDetails.getByText("Thấp", { exact: true })).toBeVisible();
   await images(techDetails, 3);
   assert.equal(await techDetails.getByRole("region", { name: "Hội thoại Ticket" }).count(), 0);
@@ -283,29 +283,14 @@ try {
     fullPage: true,
   });
   await tech
+    .getByLabel("Nhân viên Helpdesk nhận Ticket", { exact: true })
+    .selectOption({ label: "Lý Mỹ Duyên · NV-002" });
+  await tech
     .getByLabel("Lý do chuyển cho Helpdesk", { exact: true })
     .fill("Nhờ Helpdesk tiếp tục hỗ trợ tài khoản tại máy người dùng.");
   await tech.getByRole("button", { name: "Chuyển cho Helpdesk", exact: true }).click();
-  await acknowledge(tech, "Đã chuyển yêu cầu cho Admin");
-  await admin.reload();
-  await admin.getByRole("button", { name: /Trả về Helpdesk/ }).click();
-  await admin.getByRole("row").filter({ hasText: title }).click();
-  adminDetails = admin.getByRole("dialog");
-  await classify(adminDetails);
-  assert.equal(
-    await adminDetails
-      .getByLabel("Người xử lý", { exact: true })
-      .locator("option")
-      .filter({ hasText: "Technician" })
-      .count(),
-    0,
-  );
-  await adminDetails
-    .getByLabel("Người xử lý", { exact: true })
-    .selectOption({ label: "Lý Mỹ Duyên · Helpdesk" });
-  await adminDetails.getByRole("button", { name: "Xác nhận phân công", exact: true }).click();
-  await acknowledge(admin, "Đã phân công");
-  await helpdesk.reload();
+  await acknowledge(tech, "Đã chuyển yêu cầu cho Helpdesk");
+  await helpdesk.bringToFront();
   await helpdesk.getByRole("row").filter({ hasText: title }).click();
   const hdDetails = helpdesk.getByRole("dialog");
   await images(hdDetails, 3);
@@ -492,7 +477,9 @@ try {
   await withdrawDialog.getByRole("button", { name: "Xác nhận thu hồi", exact: true }).click();
   await acknowledge(requester, "Đã thu hồi Ticket");
   await requester.getByRole("button", { name: /^Đã thu hồi/ }).click();
-  await expect(withdrawRow.getByText("Đã thu hồi", { exact: true })).toBeVisible();
+  await expect(
+    withdrawRow.getByText("Đã thu hồi", { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
   await admin.getByRole("button", { name: /^Chờ phân công/ }).click();
   await expect(admin.getByRole("row").filter({ hasText: withdrawTitle })).toHaveCount(0);
   results.push({ page: "End User withdrawal and Admin closed-ticket deletion", status: "PASS" });

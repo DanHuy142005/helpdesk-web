@@ -15,7 +15,8 @@ sẵn sàng. Không cần cài Node.js trước hoặc quyền Administrator. L�
 cần Internet; các lần sau dùng lại môi trường đã tải.
 
 Giữ cửa sổ terminal mở khi dùng web; nhấn **Ctrl+C** để dừng. Mặc định web chạy
-tại `http://127.0.0.1:5173`; nếu cổng bận, Vite sẽ chọn cổng trống tiếp theo.
+tại `http://127.0.0.1:5173`. Bộ chạy tạo bản dựng giao diện trước khi mở
+trình duyệt và chọn cổng trống tiếp theo nếu cổng mặc định đang bận.
 
 ```powershell
 .\run.bat -Port 5174

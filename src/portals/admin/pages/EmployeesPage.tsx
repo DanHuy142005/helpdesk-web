@@ -110,6 +110,11 @@ export function AdminEmployeesPage() {
           onRowClick={(e) => actions.editEntity("users", e.key)}
           columns={columns}
           rows={employees}
+          filters={[
+            { label: "Phòng ban", value: (employee) => employee.department },
+            { label: "Vai trò", value: (employee) => employee.role },
+            { label: "Trạng thái", value: (employee) => employee.status },
+          ]}
           getRowKey={(e) => e.id}
           searchText={(e) => `${e.name} ${e.email} ${e.phone || ""} ${e.department} ${e.position}`}
           searchPlaceholder="Tìm nhân viên..."

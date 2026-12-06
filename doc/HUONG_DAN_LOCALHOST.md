@@ -16,7 +16,8 @@ terminal bằng **Ctrl+C** và chạy lại `run.bat` để nạp API mới; kh�
 4. Bộ chạy tự khởi tạo PostgreSQL thật trong `.runtime/postgres`, áp dụng
    migration và seed khi database chưa có người dùng. Các lần chạy tiếp theo
    giữ nguyên dữ liệu.
-5. Mở địa chỉ Local do Vite in ra, mặc định `http://127.0.0.1:5173`.
+5. Chờ bộ chạy tạo bản dựng giao diện rồi mở địa chỉ Local, mặc định
+   `http://127.0.0.1:5173`.
 6. Xem tài khoản khởi tạo bằng `Get-Content .runtime/demo-accounts.json` trong
    terminal của bạn. Mật khẩu được sinh ngẫu nhiên khi seed, không đưa vào Git.
 

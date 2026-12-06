@@ -80,6 +80,12 @@ export function TechnicianAssignedPage() {
           onRowClick={(j) => actions.openTicket(j.id)}
           columns={columns}
           rows={rows}
+          filterScope={tab}
+          filters={[
+            { label: "Trạng thái", value: (t) => t.status },
+            { label: "Loại yêu cầu", value: (t) => t.category },
+            { label: "Mức ưu tiên", value: (t) => t.priority },
+          ]}
           getRowKey={(j) => j.id}
           searchText={(j) => `${j.id} ${j.title} ${j.device}`}
           searchPlaceholder="Tìm công việc, thiết bị..."

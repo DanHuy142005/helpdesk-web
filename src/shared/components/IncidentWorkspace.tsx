@@ -37,7 +37,7 @@ export function IncidentWorkspace() {
       />
       {!chosen ? (
         <SectionCard title="Chưa có yêu cầu cần xử lý">
-          Các Ticket do Admin phân công sẽ xuất hiện tại đây.
+          Các Ticket được giao cho bạn sẽ xuất hiện tại đây.
         </SectionCard>
       ) : (
         <>

@@ -116,6 +116,11 @@ export function AdminAssetsPage() {
           onRowClick={(a) => actions.editEntity("assets", a.id)}
           columns={columns}
           rows={assets}
+          filters={[
+            { label: "Loại thiết bị", value: (asset) => asset.type },
+            { label: "Tình trạng", value: (asset) => asset.status },
+            { label: "Vị trí", value: (asset) => asset.location || "Chưa ghi vị trí" },
+          ]}
           getRowKey={(a) => a.code}
           searchText={(a) => `${a.code} ${a.name} ${a.owner} ${a.type}`}
           searchPlaceholder="Tìm mã, tên thiết bị, người dùng..."

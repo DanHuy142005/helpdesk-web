@@ -113,10 +113,16 @@ export function EndUserTicketsPage() {
           columns={columns}
           tableClassName="min-w-0 table-fixed"
           rows={rows}
+          filterScope={tab}
+          filters={[
+            { label: "Trạng thái", value: (t) => t.status },
+            { label: "Loại yêu cầu", value: (t) => t.category },
+            { label: "Mức ưu tiên", value: (t) => t.priority },
+          ]}
           getRowKey={(t) => t.id}
           searchText={(t) => `${t.id} ${t.title} ${t.category}`}
           searchPlaceholder="Tìm theo mã hoặc tiêu đề..."
-          totalLabel={`${myTickets.length} Ticket`}
+          totalLabel="Ticket"
           toolbar={
             <PillTabs
               value={tab}

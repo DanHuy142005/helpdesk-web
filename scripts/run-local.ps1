@@ -156,10 +156,10 @@ try {
     Write-Host ''
     Write-Host 'Dang khoi dong web. Neu cong ban dau ban, web se tu chon cong trong.'
     Write-Host 'Giu cua so nay mo khi dung web. Nhan Ctrl+C de dung.'
-    $viteArguments = @((Join-Path $projectRoot 'scripts\dev.mjs'), '--port', "$Port")
-    if ($Cloudflare) { $viteArguments += '--cloudflare' }
-    if (-not $NoBrowser -and -not $Cloudflare) { $viteArguments += '--open' }
-    & $nodeExecutable @viteArguments
+    $launchArguments = @((Join-Path $projectRoot 'scripts\dev.mjs'), '--built', '--port', "$Port")
+    if ($Cloudflare) { $launchArguments += '--cloudflare' }
+    if (-not $NoBrowser -and -not $Cloudflare) { $launchArguments += '--open' }
+    & $nodeExecutable @launchArguments
     exit $LASTEXITCODE
 }
 catch {

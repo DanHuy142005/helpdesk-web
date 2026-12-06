@@ -44,7 +44,7 @@ export function HelpdeskTrackingPage() {
       <PageHeader
         eyebrow="Điều phối"
         title="Theo dõi công việc"
-        description="Theo dõi tiến độ các Ticket hiện được Admin phân công cho bạn."
+        description="Theo dõi tiến độ các Ticket đang do bạn phụ trách."
       />
       <div className="scrollbar-thin -mx-1 flex gap-4 overflow-x-auto px-1 pb-2">
         {columns.map((col) => (

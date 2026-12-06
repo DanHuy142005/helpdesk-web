@@ -56,19 +56,19 @@ async function insertRequests(client, people, admin, at) {
   for (const [index, scenario] of requests.entries()) {
     const [code, asset, category, priority, state, title, description, outcome, stars = null] =
       scenario;
-    const returned = state === "Chờ phân công Helpdesk";
-    const status = returned ? "Mới" : state;
+    const transferred = state === "Bàn giao Helpdesk";
+    const status = transferred ? "Đang xử lý" : state;
     const closed = status === "Đã đóng";
     const solved = closed || status === "Đã giải quyết";
-    const assigned = returned || !["Mới", "Đã thu hồi"].includes(status);
+    const assigned = !["Mới", "Đã thu hồi"].includes(status);
     const requester = people.get(code).id;
     const handlers =
-      returned || ["Mạng & VPN", "Phần cứng", "Thiết bị ngoại vi"].includes(category)
+      transferred || ["Mạng & VPN", "Phần cứng", "Thiết bị ngoại vi"].includes(category)
         ? technicians
         : helpdesk;
     const handlerCodes = handlers.filter((candidate) => candidate !== code);
     const handler = assigned ? people.get(handlerCodes[index % handlerCodes.length]).id : null;
-    const assignee = returned ? null : handler;
+    const assignee = transferred ? people.get(helpdesk[index % helpdesk.length]).id : handler;
     const age = closed
       ? (1 + ((index * 11) % 42)) * day + index * 14
       : solved
@@ -101,10 +101,10 @@ async function insertRequests(client, people, admin, at) {
       priority,
       category,
       asset,
-      assignee ? admin : null,
+      transferred ? handler : assignee ? admin : null,
       assigned ? admin : null,
       accepted,
-      returned ? "helpdesk" : null,
+      null,
     ]);
     const events = [
       [requester, "create", "Đã ghi nhận yêu cầu hỗ trợ.", null, "Mới", null, created],
@@ -120,8 +120,16 @@ async function insertRequests(client, people, admin, at) {
         accepted,
       ]);
     }
-    if (returned)
-      events.push([handler, "return-to-helpdesk", outcome, "Đang xử lý", "Mới", null, lastEvent]);
+    if (transferred)
+      events.push([
+        handler,
+        "return-to-helpdesk",
+        outcome,
+        "Đang xử lý",
+        status,
+        assignee,
+        lastEvent,
+      ]);
     if (status === "Chờ phản hồi")
       events.push([handler, "wait", outcome, "Đang xử lý", status, handler, lastEvent]);
     if (solved)
@@ -142,7 +150,7 @@ async function insertRequests(client, people, admin, at) {
       ? [
           [
             handler,
-            status === "Chờ phản hồi" || returned
+            status === "Chờ phản hồi" || transferred
               ? outcome
               : "Mình đã tiếp nhận yêu cầu và đang kiểm tra thông tin bạn gửi.",
             followUp,

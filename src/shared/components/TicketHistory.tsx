@@ -13,7 +13,11 @@ export function TicketHistory({
       <ol className="space-y-3 border-l pl-4">
         {events.map((event) => (
           <li key={event.id} className="text-sm">
-            <b>{event.to_status}</b>
+            <b>
+              {event.action === "return-to-helpdesk" && event.assignee
+                ? "Đã chuyển cho Helpdesk"
+                : event.to_status}
+            </b>
             <time dateTime={event.created_at} className="ml-2 text-xs text-muted-foreground">
               {new Date(event.created_at).toLocaleString("vi-VN")}
             </time>

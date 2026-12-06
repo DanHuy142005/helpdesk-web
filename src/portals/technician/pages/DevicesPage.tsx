@@ -1,4 +1,4 @@
-import { Badge, PageHeader, useActions, usePortalData } from "@/shared";
+import { Badge, PageHeader, useActions, useListFilters, usePortalData } from "@/shared";
 import { History, Laptop, MapPin, Monitor, Server } from "lucide-react";
 
 const typeIcon: Record<string, typeof Server> = { "Máy chủ": Server, Laptop: Laptop, PC: Monitor };
@@ -6,6 +6,10 @@ const typeIcon: Record<string, typeof Server> = { "Máy chủ": Server, Laptop: 
 export function TechnicianDevicesPage() {
   const { devices } = usePortalData();
   const actions = useActions();
+  const filter = useListFilters(devices, [
+    { label: "Loại thiết bị", value: (device) => device.type },
+    { label: "Tình trạng", value: (device) => device.status },
+  ]);
   return (
     <div>
       <PageHeader
@@ -13,8 +17,12 @@ export function TechnicianDevicesPage() {
         title="Thiết bị liên quan"
         description="Tình trạng, bảo hành và lịch sử sự cố của thiết bị gắn với Ticket của bạn."
       />
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {devices.map((d) => {
+      {filter.control}
+      {filter.rows.length === 0 && (
+        <p className="mt-4 text-sm text-muted-foreground">Không có thiết bị phù hợp.</p>
+      )}
+      <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {filter.rows.map((d) => {
           const Icon = typeIcon[d.type] ?? Monitor;
           return (
             <article key={d.code} className="card-surface overflow-hidden">

@@ -9,7 +9,7 @@ export function HelpdeskEscalatePage() {
       <PageHeader
         eyebrow="Theo dõi"
         title="Lịch sử phân công"
-        description="Admin phân công Ticket. Bạn chỉ xử lý các Ticket đang được giao cho mình."
+        description="Xem Ticket Admin đã phân công hoặc Technician đã bàn giao cho bạn."
       />
       <SectionCard title="Phân công và bàn giao">
         {assignments.length === 0 && (
@@ -32,7 +32,9 @@ export function HelpdeskEscalatePage() {
               <p className="text-sm">
                 {event.action === "assign"
                   ? `${event.actor} phân công cho ${event.assignee || "—"}`
-                  : `${event.actor} trả về hàng đợi Helpdesk`}
+                  : event.assignee
+                    ? `${event.actor} chuyển trực tiếp cho ${event.assignee}`
+                    : `${event.actor} trả về hàng đợi Helpdesk`}
               </p>
               <p className="whitespace-pre-wrap text-sm text-muted-foreground">{event.note}</p>
               <time className="text-xs text-muted-foreground">

@@ -104,6 +104,12 @@ export function HelpdeskQueuePage() {
           onRowClick={(t) => actions.openTicket(t.id)}
           columns={columns}
           rows={rows}
+          filterScope={tab}
+          filters={[
+            { label: "Trạng thái", value: (t) => t.status },
+            { label: "Loại yêu cầu", value: (t) => t.category },
+            { label: "Mức ưu tiên", value: (t) => t.priority },
+          ]}
           getRowKey={(t) => t.id}
           searchText={(t) => `${t.id} ${t.title} ${t.requester}`}
           searchPlaceholder="Tìm trong hàng đợi..."

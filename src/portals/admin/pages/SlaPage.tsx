@@ -205,6 +205,11 @@ export function AdminSlaPage() {
         <DataTable
           columns={columns}
           rows={[...chosen.tickets].sort((a, b) => a.due_at.localeCompare(b.due_at))}
+          filterScope={tab}
+          filters={[
+            { label: "Mức ưu tiên", value: (t) => t.priority },
+            { label: "Người xử lý", value: (t) => t.assignee || "Chờ phân công" },
+          ]}
           getRowKey={(t) => t.id}
           searchText={(t) => `${t.id} ${t.title} ${t.requester} ${t.assignee || ""}`}
           onRowClick={(t) => actions.openTicket(t.id)}

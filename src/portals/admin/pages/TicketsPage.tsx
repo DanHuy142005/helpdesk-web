@@ -113,6 +113,13 @@ export function AdminTicketsPage() {
           onRowClick={(t) => actions.openTicket(t.id)}
           columns={ticketColumns}
           rows={rows}
+          filterScope={tab}
+          filters={[
+            { label: "Trạng thái", value: (t) => t.status },
+            { label: "Mức ưu tiên", value: (t) => t.priority },
+            { label: "Loại yêu cầu", value: (t) => t.category },
+            { label: "Phòng ban", value: (t) => t.department },
+          ]}
           getRowKey={(t) => t.id}
           searchText={(t) => `${t.id} ${t.title} ${t.requester} ${t.category}`}
           searchPlaceholder="Tìm theo mã, tiêu đề, người yêu cầu..."
@@ -124,7 +131,7 @@ export function AdminTicketsPage() {
               tabs={[
                 { value: "all", label: "Tất cả", count: tickets.length },
                 { value: "unassigned", label: "Chờ phân công", count: stats.unassigned },
-                { value: "helpdesk", label: "Trả về Helpdesk", count: stats.pendingHelpdesk },
+                { value: "helpdesk", label: "Chờ giao Helpdesk", count: stats.pendingHelpdesk },
                 { value: "open", label: "Đang mở", count: stats.active },
                 { value: "done", label: "Hoàn tất", count: stats.solved },
                 { value: "closed", label: "Đã đóng", count: stats.closed },
