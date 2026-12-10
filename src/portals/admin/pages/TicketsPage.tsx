@@ -1,18 +1,16 @@
 import { isOpenTicketStatus, isOverdue, usePortalData, useActions } from "@/shared";
-import { AlarmClock, CheckCircle2, Filter, Inbox, Plus, Ticket } from "lucide-react";
+import { AlarmClock, CheckCircle2, Inbox, Plus, Ticket } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/shared";
-import { DataTable, KpiCard, PageHeader, PillTabs, SectionCard } from "@/shared";
-import { ticketColumns } from "../columns";
+import { DataTable, Field, KpiCard, PageHeader, PillTabs, SectionCard } from "@/shared";
+import { ticketManagementColumns } from "../columns";
 
 export function AdminTicketsPage() {
   const { tickets, stats, workspace } = usePortalData();
   const actions = useActions();
   const [tab, setTab] = useState("all");
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [priority, setPriority] = useState(""),
-    [assignee, setAssignee] = useState(""),
+  const [assignee, setAssignee] = useState(""),
     [from, setFrom] = useState(""),
     [to, setTo] = useState("");
   const baseRows =
@@ -29,7 +27,6 @@ export function AdminTicketsPage() {
               : tickets.filter((t) => ["Đã giải quyết", "Đã đóng"].includes(t.status));
   const rows = baseRows.filter(
     (t) =>
-      (!priority || t.priority === priority) &&
       (!assignee || t.assignee_id === assignee) &&
       (!from || t.created_at.slice(0, 10) >= from) &&
       (!to || t.created_at.slice(0, 10) <= to),
@@ -42,14 +39,9 @@ export function AdminTicketsPage() {
         title="Quản lý Ticket"
         description="Phân công Ticket cho Helpdesk hoặc Technician, theo dõi tiến độ và hàng đợi chờ xử lý."
         actions={
-          <>
-            <Button variant="outline" onClick={() => setFiltersOpen((v) => !v)}>
-              <Filter /> Bộ lọc
-            </Button>
-            <Button variant="brand" onClick={() => actions.newTicket()}>
-              <Plus /> Tạo Ticket
-            </Button>
-          </>
+          <Button variant="brand" onClick={() => actions.newTicket()}>
+            <Plus /> Tạo Ticket
+          </Button>
         }
       />
       <div className="mb-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
@@ -65,61 +57,63 @@ export function AdminTicketsPage() {
         <KpiCard label="Đã giải quyết" value={stats.resolved} icon={CheckCircle2} tone="success" />
       </div>
       <SectionCard>
-        {filtersOpen && (
-          <div className="mb-4 grid gap-3 sm:grid-cols-4">
-            <select
-              aria-label="Lọc ưu tiên"
-              className="field"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value)}
-            >
-              <option value="">Mọi mức ưu tiên</option>
-              {["Khẩn cấp", "Cao", "Trung bình", "Thấp"].map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Lọc người xử lý"
-              className="field"
-              value={assignee}
-              onChange={(e) => setAssignee(e.target.value)}
-            >
-              <option value="">Mọi người xử lý</option>
-              {workspace.users
-                .filter((u) => ["helpdesk", "technician"].includes(u.role))
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-            </select>
-            <input
-              aria-label="Từ ngày"
-              type="date"
-              className="field"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-            <input
-              aria-label="Đến ngày"
-              type="date"
-              className="field"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </div>
-        )}
         <DataTable
           onRowClick={(t) => actions.openTicket(t.id)}
-          columns={ticketColumns}
+          columns={ticketManagementColumns}
           rows={rows}
-          filterScope={tab}
+          filterScope={`${tab}/${assignee}/${from}/${to}`}
           filters={[
             { label: "Trạng thái", value: (t) => t.status },
             { label: "Mức ưu tiên", value: (t) => t.priority },
             { label: "Loại yêu cầu", value: (t) => t.category },
             { label: "Phòng ban", value: (t) => t.department },
           ]}
+          extraFilters={{
+            count: [assignee, from, to].filter(Boolean).length,
+            clear: () => {
+              setAssignee("");
+              setFrom("");
+              setTo("");
+            },
+            control: (
+              <>
+                <div className="col-span-2">
+                  <Field label="Người xử lý">
+                    <select
+                      className="field"
+                      value={assignee}
+                      onChange={(e) => setAssignee(e.target.value)}
+                    >
+                      <option value="">Tất cả</option>
+                      {workspace.users
+                        .filter((u) => ["helpdesk", "technician"].includes(u.role))
+                        .map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                </div>
+                <Field label="Từ ngày">
+                  <input
+                    type="date"
+                    className="field min-w-0"
+                    value={from}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
+                </Field>
+                <Field label="Đến ngày">
+                  <input
+                    type="date"
+                    className="field min-w-0"
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                  />
+                </Field>
+              </>
+            ),
+          }}
           getRowKey={(t) => t.id}
           searchText={(t) => `${t.id} ${t.title} ${t.requester} ${t.category}`}
           searchPlaceholder="Tìm theo mã, tiêu đề, người yêu cầu..."

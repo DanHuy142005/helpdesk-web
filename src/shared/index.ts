@@ -11,6 +11,7 @@ export * from "./components/KpiCard";
 export * from "./components/OverviewHero";
 export * from "./components/StatusBadge";
 export * from "./components/DataTable";
+export * from "./components/DeleteResourceButton";
 export * from "./components/ListFilters";
 export * from "./components/PillTabs";
 export * from "./components/Progress";
@@ -35,4 +36,13 @@ export * from "./api/types";
 export * from "./api/data";
 export * from "./api/Actions";
 export { Button, buttonVariants } from "@/components/ui/button";
+export {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 export { cn } from "@/lib/utils";

@@ -304,14 +304,6 @@ export function usePortalData(range?: { from: string; to: string }) {
       value: assets.filter((a) => a.type === name).length,
       color: colors[i % colors.length]!,
     })),
-    locationUsage: Array.from(new Set(assets.map((a) => a.location))).map((label) => ({
-      label: label || "Chưa ghi vị trí",
-      value: pct(
-        assets.filter((a) => a.location === label && a.owner_id).length,
-        assets.filter((a) => a.location === label).length,
-      ),
-      tone: "primary" as Tone,
-    })),
     software: w.software.map((s) => ({
       ...s,
       total: s.seats,

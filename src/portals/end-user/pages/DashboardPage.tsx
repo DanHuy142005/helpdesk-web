@@ -128,9 +128,14 @@ export function EndUserDashboardPage() {
         <SectionCard
           title="Loại yêu cầu của bạn"
           description="12 tháng gần nhất"
-          className="xl:col-span-5"
+          className="self-start xl:col-span-5"
         >
-          <DonutChart data={myCategories} centerValue={String(stats.total)} centerLabel="Yêu cầu" />
+          <DonutChart
+            data={myCategories}
+            centerValue={String(stats.total)}
+            centerLabel="Yêu cầu"
+            size={160}
+          />
         </SectionCard>
       </div>
 

@@ -1,14 +1,14 @@
-import { usePortalData, useActions, useWrite } from "@/shared";
+import { usePortalData, useActions } from "@/shared";
 import { Boxes, Laptop, Plus, ShieldAlert, Wrench } from "lucide-react";
 
 import { Button } from "@/shared";
 import {
   Badge,
   DataTable,
+  DeleteResourceButton,
   DonutChart,
   KpiCard,
   PageHeader,
-  ProgressList,
   SectionCard,
   type Column,
   type Tone,
@@ -50,12 +50,23 @@ const columns: Column<Asset>[] = [
     header: "Tình trạng",
     cell: (a) => <Badge tone={statusTone[a.status]}>{a.status}</Badge>,
   },
+  {
+    key: "delete",
+    header: "Thao tác",
+    align: "right",
+    cell: (asset) => (
+      <DeleteResourceButton
+        resource="assets"
+        id={asset.id}
+        name={`${asset.code} · ${asset.name}`}
+      />
+    ),
+  },
 ];
 
 export function AdminAssetsPage() {
-  const { assets, assetsByType, locationUsage, stats, workspace } = usePortalData();
+  const { assets, assetsByType, workspace } = usePortalData();
   const actions = useActions();
-  const write = useWrite();
   return (
     <div className="space-y-5">
       <PageHeader
@@ -98,19 +109,15 @@ export function AdminAssetsPage() {
           tone="danger"
         />
       </div>
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <SectionCard title="Cơ cấu theo loại thiết bị" className="xl:col-span-7">
-          <DonutChart
-            data={assetsByType}
-            centerValue={String(assets.length)}
-            centerLabel="Thiết bị"
-            size={200}
-          />
-        </SectionCard>
-        <SectionCard title="Tỷ lệ sử dụng theo khu vực" className="xl:col-span-5">
-          <ProgressList rows={locationUsage} />
-        </SectionCard>
-      </div>
+      <SectionCard title="Cơ cấu theo loại thiết bị">
+        <DonutChart
+          data={assetsByType}
+          centerValue={String(assets.length)}
+          centerLabel="Thiết bị"
+          size={160}
+          legendClassName="sm:grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]"
+        />
+      </SectionCard>
       <SectionCard title="Danh sách tài sản">
         <DataTable
           onRowClick={(a) => actions.editEntity("assets", a.id)}

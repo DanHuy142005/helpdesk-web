@@ -1,10 +1,11 @@
-import { usePortalData, useActions, useWrite } from "@/shared";
+import { usePortalData, useActions } from "@/shared";
 import { AppWindow, CalendarClock, KeyRound, Plus, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/shared";
 import {
   Badge,
   DataTable,
+  DeleteResourceButton,
   IconTile,
   KpiCard,
   PageHeader,
@@ -65,12 +66,17 @@ const columns: Column<SoftwareLicense>[] = [
     header: "Hết hạn",
     cell: (s) => <span className="text-muted-foreground">{s.expires}</span>,
   },
+  {
+    key: "delete",
+    header: "Thao tác",
+    align: "right",
+    cell: (item) => <DeleteResourceButton resource="software" id={item.id} name={item.name} />,
+  },
 ];
 
 export function AdminSoftwarePage() {
-  const { software, stats, workspace } = usePortalData();
+  const { software, workspace } = usePortalData();
   const actions = useActions();
-  const write = useWrite();
   return (
     <div className="space-y-5">
       <PageHeader
@@ -135,7 +141,7 @@ export function AdminSoftwarePage() {
             { label: "Loại license", value: (item) => item.type },
             { label: "Nhà cung cấp", value: (item) => item.vendor || "Chưa ghi nhà cung cấp" },
           ]}
-          getRowKey={(s) => s.name}
+          getRowKey={(s) => s.id}
           searchText={(s) => `${s.name} ${s.vendor}`}
           searchPlaceholder="Tìm phần mềm, nhà cung cấp..."
           totalLabel="bản ghi"

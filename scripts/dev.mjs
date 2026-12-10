@@ -8,6 +8,7 @@ import { createApp } from "../backend/app.mjs";
 import { startTicketMaintenance } from "../backend/maintenance.mjs";
 import { createServer } from "node:net";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import { startCloudflare } from "./cloudflare.mjs";
 import { buildLocalWeb, localWeb, openLocalBrowser } from "./local-web.mjs";
 
@@ -25,6 +26,52 @@ async function freePort(start) {
   }
   throw new Error("Không tìm được cổng trống.");
 }
+
+const retryableDatabaseErrors = new Set([
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ETIMEDOUT",
+  "57P03", // PostgreSQL is starting up or recovering.
+]);
+
+async function waitForDatabase(pool, configuredDatabase) {
+  const target = configuredDatabase ? "PostgreSQL theo DATABASE_URL" : "PostgreSQL cuc bo";
+  const check = configuredDatabase
+    ? "Kiem tra ket noi mang va trang thai may chu PostgreSQL."
+    : "Kiem tra PostgreSQL cuc bo va cong duoc cau hinh.";
+  const maxAttempts = 3;
+  console.log(`Dang ket noi ${target}...`);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const client = await pool.connect();
+      client.release();
+      return;
+    } catch (error) {
+      const detail = error.code || error.message;
+      const retryable =
+        retryableDatabaseErrors.has(error.code) ||
+        error.message === "Connection terminated due to connection timeout" ||
+        error.message === "Connection terminated unexpectedly";
+      if (!retryable) {
+        throw new Error(`Ket noi ${target} that bai (${detail}).`, { cause: error });
+      }
+      if (attempt === maxAttempts) {
+        throw new Error(
+          `Khong the ket noi ${target} sau ${maxAttempts} lan (${detail}). ${check}`,
+          { cause: error },
+        );
+      }
+      console.warn(
+        `Ket noi ${target} chua san sang (${detail}). Dang thu lai (${attempt + 1}/${maxAttempts})...`,
+      );
+      await delay(attempt * 1000);
+    }
+  }
+}
+
 const port = await freePort(
   args.includes("--port") ? Number(args[args.indexOf("--port") + 1]) : 5173,
 );
@@ -51,8 +98,10 @@ async function stop(code = 0) {
 }
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stop());
 try {
-  if (!process.env.DATABASE_URL) db = await startLocalDatabase();
-  pool = createPool(process.env.DATABASE_URL || db.url);
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) db = await startLocalDatabase();
+  pool = createPool(databaseUrl || db.url);
+  await waitForDatabase(pool, Boolean(databaseUrl));
   await migrate(pool);
   if (db) {
     const created = await seed(pool, {

@@ -1,6 +1,13 @@
 import { MoreHorizontal } from "lucide-react";
 
-import { PriorityBadge, StatusBadge, UserAvatar, type Column, useActions } from "@/shared";
+import {
+  PriorityBadge,
+  StatusBadge,
+  TicketLifecycleAction,
+  UserAvatar,
+  type Column,
+  useActions,
+} from "@/shared";
 import type { AdminTicket } from "./data";
 
 export const ticketColumns: Column<AdminTicket>[] = [
@@ -51,6 +58,21 @@ export const ticketColumns: Column<AdminTicket>[] = [
     cell: (t) => <TicketActions id={t.id} />,
   },
 ];
+export const ticketManagementColumns = ticketColumns.map((column) =>
+  column.key === "actions"
+    ? {
+        ...column,
+        header: "Thao tác",
+        cell: (ticket: AdminTicket) =>
+          ticket.status === "Đã đóng" ? (
+            <TicketLifecycleAction ticket={ticket} action="delete" compact />
+          ) : (
+            column.cell(ticket)
+          ),
+      }
+    : column,
+);
+
 function TicketActions({ id }: { id: string }) {
   const actions = useActions();
   return (
