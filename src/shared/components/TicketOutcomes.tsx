@@ -21,9 +21,11 @@ import { AutoCloseNotice } from "./TicketSla";
 export function TicketLifecycleAction({
   ticket,
   action,
+  compact = false,
 }: {
   ticket: ApiTicket;
   action: "withdraw" | "delete";
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -35,10 +37,17 @@ export function TicketLifecycleAction({
     <>
       <Button
         type="button"
-        variant={deleting ? "destructive" : "outline"}
-        onClick={() => setOpen(true)}
+        variant={compact ? "ghost" : deleting ? "destructive" : "outline"}
+        size={compact ? "icon" : "default"}
+        aria-label={compact ? `${label} ${ticket.id}` : undefined}
+        title={compact ? label : undefined}
+        className={compact && deleting ? "text-danger" : undefined}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen(true);
+        }}
       >
-        {deleting ? <Trash2 /> : <Undo2 />} {label}
+        {deleting ? <Trash2 /> : <Undo2 />} {!compact && label}
       </Button>
       <AlertDialog
         open={open}
@@ -46,7 +55,10 @@ export function TicketLifecycleAction({
           if (!pending) setOpen(value);
         }}
       >
-        <AlertDialogContent className="w-[calc(100%-2rem)] rounded-[20px]">
+        <AlertDialogContent
+          className="w-[calc(100%-2rem)] rounded-[20px]"
+          onClick={(event) => event.stopPropagation()}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {label} {ticket.id}?

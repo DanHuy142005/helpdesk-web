@@ -1,4 +1,4 @@
-import { usePortalData, useActions, useWrite } from "@/shared";
+import { usePortalData, useActions } from "@/shared";
 import { Mail, Plus, UserCheck, UserMinus, Users, UserX } from "lucide-react";
 
 import { Button } from "@/shared";
@@ -13,6 +13,7 @@ import {
   type Tone,
 } from "@/shared";
 import { type Employee } from "../data";
+import { EmployeeImport } from "./EmployeeImport";
 
 const roleTone: Record<Employee["role"], Tone> = {
   Admin: "primary",
@@ -67,9 +68,8 @@ const columns: Column<Employee>[] = [
 ];
 
 export function AdminEmployeesPage() {
-  const { employees, stats, workspace } = usePortalData();
+  const { employees, workspace } = usePortalData();
   const actions = useActions();
-  const write = useWrite();
   return (
     <div>
       <PageHeader
@@ -77,9 +77,12 @@ export function AdminEmployeesPage() {
         title="Quản lý nhân viên"
         description="Danh sách nhân sự, vai trò trong hệ thống Helpdesk và thiết bị được cấp."
         actions={
-          <Button variant="brand" onClick={() => actions.editEntity("users")}>
-            <Plus /> Thêm nhân viên
-          </Button>
+          <>
+            <EmployeeImport />
+            <Button variant="brand" onClick={() => actions.editEntity("users")}>
+              <Plus /> Thêm nhân viên
+            </Button>
+          </>
         }
       />
       <div className="mb-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
@@ -116,7 +119,9 @@ export function AdminEmployeesPage() {
             { label: "Trạng thái", value: (employee) => employee.status },
           ]}
           getRowKey={(e) => e.id}
-          searchText={(e) => `${e.name} ${e.email} ${e.phone || ""} ${e.department} ${e.position}`}
+          searchText={(e) =>
+            `${e.id} ${e.name} ${e.email} ${e.phone || ""} ${e.department} ${e.position}`
+          }
           searchPlaceholder="Tìm nhân viên..."
           totalLabel="bản ghi"
         />

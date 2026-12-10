@@ -67,6 +67,35 @@ const schemas = {
     .strict(),
 };
 
+const importedEmployee = schemas.users.extend({ password: schemas.users.shape.password.unwrap() });
+const employeeColumns = {
+  code: "Mã nhân viên",
+  name: "Họ tên",
+  email: "Email",
+  phone: "Số điện thoại",
+  role: "Vai trò",
+  department_id: "Mã phòng ban",
+  position: "Chức vụ",
+  password: "Mật khẩu",
+};
+
+async function saveResource(client, { actor, entity, id, record, previous }) {
+  const keys = Object.keys(record);
+  const values = Object.values(record);
+  const sql = previous
+    ? `UPDATE ${entity} SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(",")}${entity === "assets" ? `,updated_at=${nextUpdatedAt}` : ""} WHERE id=$1 RETURNING *`
+    : `INSERT INTO ${entity}(id,${keys.join(",")}) VALUES($1,${keys.map((_, i) => `$${i + 2}`).join(",")}) RETURNING *`;
+  const { rows } = await client.query(sql, [id, ...values]);
+  const fields = keys.filter((key) => key !== "password_hash");
+  await audit(client, actor, previous ? "update" : "create", entity, id, {
+    fields,
+    changes: Object.fromEntries(
+      fields.map((key) => [key, { from: previous?.[key] ?? null, to: record[key] }]),
+    ),
+  });
+  return rows[0];
+}
+
 function documentResponse({ access_level, ...row }) {
   const [state, visibility] = access_level.split("_");
   return { ...row, published: state === "published", visibility };
@@ -88,6 +117,64 @@ export async function assertDocument(client, user, id) {
 
 export function resourceRouter(pool) {
   const router = Router();
+  router.post("/users/import", async (req, res) => {
+    assert(req.user.role === "admin", 403, "Chỉ Admin được nhập danh sách nhân viên.");
+    const { rows } = z
+      .object({
+        rows: z
+          .array(z.object({ row: z.number().int().min(2).max(1048576), employee: z.unknown() }))
+          .min(1)
+          .max(50),
+      })
+      .strict()
+      .parse(req.body);
+    const employees = rows.map(({ row, employee }) => {
+      const parsed = importedEmployee.safeParse(employee);
+      if (!parsed.success) {
+        const fields = parsed.error.issues
+          .map((issue) => employeeColumns[issue.path[0]])
+          .filter(Boolean);
+        assert(
+          false,
+          400,
+          `Dòng ${row}: kiểm tra ${[...new Set(fields)].join(", ") || "dữ liệu nhân viên"}.`,
+        );
+      }
+      return { row, employee: parsed.data };
+    });
+    const records = [];
+    for (const {
+      row,
+      employee: { password, ...employee },
+    } of employees) {
+      records.push({ row, record: { ...employee, password_hash: await hashPassword(password) } });
+    }
+    await transaction(pool, async (client) => {
+      for (const { row, record } of records) {
+        try {
+          await saveResource(client, {
+            actor: req.user.id,
+            entity: "users",
+            id: randomUUID(),
+            record,
+          });
+        } catch (error) {
+          if (error.code === "23505") {
+            const field = {
+              users_code_key: "Mã nhân viên",
+              users_email_key: "Email",
+              users_phone_key: "Số điện thoại",
+            }[error.constraint];
+            assert(false, 409, `Dòng ${row}: ${field || "Thông tin nhân viên"} đã tồn tại.`);
+          }
+          if (error.code === "23503" && error.constraint === "users_department_id_fkey")
+            assert(false, 400, `Dòng ${row}: mã phòng ban không tồn tại.`);
+          throw error;
+        }
+      }
+    });
+    res.status(201).json({ count: rows.length });
+  });
   for (const [entity, schema] of Object.entries(schemas)) {
     for (const method of ["post", "put"])
       router[method](`/${entity}${method === "put" ? "/:id" : ""}`, async (req, res) => {
@@ -207,21 +294,13 @@ export function resourceRouter(pool) {
             );
             assert(record.seats >= used, 409, "Số license không được thấp hơn số đang cấp.");
           }
-          const keys = Object.keys(record);
-          const values = Object.values(record);
-          const sql = update
-            ? `UPDATE ${entity} SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(",")}${entity === "assets" ? `,updated_at=${nextUpdatedAt}` : ""} WHERE id=$1 RETURNING *`
-            : `INSERT INTO ${entity}(id,${keys.join(",")}) VALUES($1,${keys.map((_, i) => `$${i + 2}`).join(",")}) RETURNING *`;
-          const { rows } = await client.query(sql, [recordId, ...values]);
-          await audit(client, req.user.id, update ? "update" : "create", entity, recordId, {
-            fields: keys.filter((k) => k !== "password_hash"),
-            changes: Object.fromEntries(
-              keys
-                .filter((k) => k !== "password_hash")
-                .map((key) => [key, { from: previous?.[key] ?? null, to: record[key] }]),
-            ),
+          const saved = await saveResource(client, {
+            actor: req.user.id,
+            entity,
+            id: recordId,
+            record,
+            previous,
           });
-          const saved = rows[0];
           if (entity === "users") return publicUser(saved);
           if (entity === "documents") return documentResponse(saved);
           if (entity === "assets") return { ...saved, version: saved.updated_at.getTime() };
@@ -233,6 +312,14 @@ export function resourceRouter(pool) {
       assert(req.user.role === "admin", 403, "Chỉ Admin được xóa bản ghi.");
       assert(entity !== "users", 400, "Dùng khóa tài khoản để bảo toàn lịch sử nhân viên.");
       await transaction(pool, async (client) => {
+        if (entity === "documents") {
+          const { rowCount } = await client.query(
+            "SELECT id FROM documents WHERE id=$1 FOR UPDATE",
+            [req.params.id],
+          );
+          assert(rowCount, 404, "Không tìm thấy tài liệu.");
+          await client.query("DELETE FROM attachments WHERE document_id=$1", [req.params.id]);
+        }
         const { rowCount } = await client.query(`DELETE FROM ${entity} WHERE id=$1`, [
           req.params.id,
         ]);
@@ -425,7 +512,11 @@ export function resourceRouter(pool) {
       const attachment = await transaction(pool, async (client) => {
         if (entity === "tickets") {
           const t = await getTicket(client, req.user, id, true);
-          assert(!["Đã đóng", "Đã thu hồi"].includes(t.status), 409, "Ticket đã đóng hoặc đã thu hồi.");
+          assert(
+            !["Đã đóng", "Đã thu hồi"].includes(t.status),
+            409,
+            "Ticket đã đóng hoặc đã thu hồi.",
+          );
         } else {
           const d = await assertDocument(client, req.user, id);
           assert(

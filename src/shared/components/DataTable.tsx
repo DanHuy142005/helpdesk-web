@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
-import { useListFilters, type ListFilterDefinition } from "./ListFilters";
+import { useListFilters, type ExtraListFilters, type ListFilterDefinition } from "./ListFilters";
 
 export interface Column<T> {
   key: string;
@@ -25,6 +25,7 @@ interface DataTableProps<T> {
   selectedKey?: string;
   tableClassName?: string;
   filters?: ListFilterDefinition<T>[];
+  extraFilters?: ExtraListFilters;
   filterScope?: string;
 }
 
@@ -40,11 +41,12 @@ export function DataTable<T>({
   selectedKey,
   tableClassName,
   filters,
+  extraFilters,
   filterScope,
 }: DataTableProps<T>) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
-  const facets = useListFilters(rows, filters);
+  const facets = useListFilters(rows, filters, extraFilters, toolbar);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!searchText || !q) return facets.rows;
@@ -60,25 +62,27 @@ export function DataTable<T>({
 
   return (
     <div>
-      {(searchText || toolbar) && (
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          {searchText ? (
-            <label className="flex h-10 w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 sm:max-w-xs">
-              <Search className="size-4 text-muted-foreground" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={searchPlaceholder}
-                className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-              />
-            </label>
-          ) : (
-            <span />
-          )}
-          {toolbar && <div className="flex flex-wrap items-center gap-2">{toolbar}</div>}
+      {(searchText || facets.control || toolbar) && (
+        <div className="mb-4 flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 basis-56 items-center gap-2 sm:max-w-sm">
+            {searchText && (
+              <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-surface px-3">
+                <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label={searchPlaceholder}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                />
+              </label>
+            )}
+            {facets.control}
+          </div>
+          {toolbar && <div className="hidden max-w-[72%] shrink-0 xl:block">{toolbar}</div>}
         </div>
       )}
-      {facets.control && <div className="mb-4">{facets.control}</div>}
 
       <div className="scrollbar-thin overflow-x-auto">
         <table

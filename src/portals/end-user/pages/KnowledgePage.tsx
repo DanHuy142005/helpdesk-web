@@ -1,31 +1,14 @@
-import { usePortalData, useActions, useWrite } from "@/shared";
+import { usePortalData, useActions } from "@/shared";
 import { Link } from "@tanstack/react-router";
-import {
-  BookOpen,
-  Clock3,
-  Eye,
-  KeyRound,
-  Mail,
-  Printer,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Wifi,
-  AppWindow,
-} from "lucide-react";
+import { Clock3, Eye, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/shared";
-import { cn } from "@/shared";
-import { IconTile, PageHeader, SectionCard, type Tone } from "@/shared";
-
-const catIcon = [KeyRound, Mail, Wifi, Printer, AppWindow, ShieldCheck];
-const catTone: Tone[] = ["primary", "info", "cyan", "warning", "lavender", "success"];
+import { PageHeader, SectionCard } from "@/shared";
 
 export function EndUserKnowledgePage() {
-  const { articles, kbCategories, stats, workspace } = usePortalData();
+  const { articles, kbCategories } = usePortalData();
   const actions = useActions();
-  const write = useWrite();
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState<string | null>(null);
   const q = query.trim().toLowerCase();
@@ -48,49 +31,36 @@ export function EndUserKnowledgePage() {
             <Sparkles className="size-3.5" /> {articles.length} bài hướng dẫn
           </p>
           <h2 className="mt-1 font-display text-2xl font-bold">Bạn cần giúp gì hôm nay?</h2>
-          <label className="mt-4 flex h-12 items-center gap-2 rounded-2xl border border-card bg-card px-4 shadow-soft">
-            <Search className="size-4 text-muted-foreground" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="VD: mật khẩu, VPN, máy in..."
-              className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-            />
-          </label>
+          <div className="mt-4 flex items-center gap-2">
+            <label className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-card bg-card px-3 shadow-soft">
+              <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Tìm bài hướng dẫn"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="VD: mật khẩu, VPN, máy in..."
+                className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              />
+            </label>
+            <select
+              aria-label="Lọc theo chủ đề"
+              className="field h-12 w-auto max-w-[50%] rounded-2xl bg-card pr-8 shadow-soft"
+              value={cat ?? ""}
+              onChange={(event) => setCat(event.target.value || null)}
+            >
+              <option value="">Mọi chủ đề</option>
+              {kbCategories.map((category) => (
+                <option key={category.name} value={category.name}>
+                  {category.name} ({category.count})
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        {kbCategories.map((k, i) => (
-          <button
-            key={k.name}
-            type="button"
-            onClick={() => setCat(cat === k.name ? null : k.name)}
-            className={cn(
-              "card-surface flex flex-col items-start gap-3 p-4 text-left transition-all hover:-translate-y-0.5",
-              cat === k.name && "border-primary/40 ring-4 ring-primary/10",
-            )}
-          >
-            <IconTile icon={catIcon[i] ?? BookOpen} tone={catTone[i] ?? "primary"} />
-            <div>
-              <p className="text-sm font-bold">{k.name}</p>
-              <p className="text-[11px] text-muted-foreground">{k.count} bài viết</p>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      <SectionCard
-        title={cat ?? "Tất cả hướng dẫn"}
-        description={`${list.length} bài viết`}
-        actions={
-          cat && (
-            <Button variant="ghost" size="sm" onClick={() => setCat(null)}>
-              Bỏ lọc
-            </Button>
-          )
-        }
-      >
+      <SectionCard title={cat ?? "Tất cả hướng dẫn"} description={`${list.length} bài viết`}>
         {list.length === 0 ? (
           <div className="py-10 text-center">
             <p className="text-sm text-muted-foreground">Chưa có hướng dẫn phù hợp.</p>

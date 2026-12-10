@@ -1,9 +1,17 @@
-import { usePortalData, useActions, useWrite } from "@/shared";
+import { usePortalData, useActions } from "@/shared";
 import { Eye, FileText, FolderPlus, Upload } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/shared";
-import { Badge, IconTile, PageHeader, PillTabs, SectionCard, type Tone } from "@/shared";
+import {
+  Badge,
+  DeleteResourceButton,
+  IconTile,
+  PageHeader,
+  PillTabs,
+  SectionCard,
+  type Tone,
+} from "@/shared";
 import { type DocumentItem } from "../data";
 
 const catTone: Record<DocumentItem["category"], Tone> = {
@@ -14,9 +22,8 @@ const catTone: Record<DocumentItem["category"], Tone> = {
 };
 
 export function AdminDocumentsPage() {
-  const { documents, stats, workspace } = usePortalData();
+  const { documents, workspace } = usePortalData();
   const actions = useActions();
-  const write = useWrite();
   const [cat, setCat] = useState("all");
   const rows = cat === "all" ? documents : documents.filter((d) => d.category === cat);
 
@@ -52,32 +59,42 @@ export function AdminDocumentsPage() {
         {rows.map((d) => (
           <article
             key={d.id}
-            role="button"
-            tabIndex={0}
-            onClick={() => actions.openDocument(d.id)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") actions.openDocument(d.id);
-            }}
-            className="card-surface group p-5 transition-all hover:-translate-y-0.5 hover:shadow-card"
+            className="card-surface relative transition-all hover:-translate-y-0.5 hover:shadow-card"
           >
-            <div className="flex items-start justify-between">
-              <IconTile icon={FileText} tone={catTone[d.category] || "primary"} size="lg" />
-              <Badge tone={catTone[d.category] || "primary"} dot={false}>
-                {d.category}
-              </Badge>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => actions.openDocument(d.id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") actions.openDocument(d.id);
+              }}
+              className="group h-full cursor-pointer rounded-card p-5"
+            >
+              <div className="flex items-start justify-between pr-9">
+                <IconTile icon={FileText} tone={catTone[d.category] || "primary"} size="lg" />
+                <Badge tone={catTone[d.category] || "primary"} dot={false}>
+                  {d.category}
+                </Badge>
+              </div>
+              <h3 className="mt-4 text-[15px] font-bold leading-snug group-hover:text-primary">
+                {d.title}
+              </h3>
+              <p className="mt-1 text-xs text-muted-foreground">Phụ trách: {d.owner}</p>
+              <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
+                <span>
+                  {d.updated} · {d.size}
+                </span>
+                <span className="flex items-center gap-1">
+                  <Eye className="size-3.5" /> {d.views}
+                </span>
+              </div>
             </div>
-            <h3 className="mt-4 text-[15px] font-bold leading-snug group-hover:text-primary">
-              {d.title}
-            </h3>
-            <p className="mt-1 text-xs text-muted-foreground">Phụ trách: {d.owner}</p>
-            <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
-              <span>
-                {d.updated} · {d.size}
-              </span>
-              <span className="flex items-center gap-1">
-                <Eye className="size-3.5" /> {d.views}
-              </span>
-            </div>
+            <DeleteResourceButton
+              resource="documents"
+              id={d.id}
+              name={d.title}
+              className="absolute top-4 right-4"
+            />
           </article>
         ))}
       </div>

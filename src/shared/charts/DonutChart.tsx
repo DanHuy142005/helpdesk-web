@@ -16,12 +16,14 @@ export function DonutChart({
   centerLabel,
   layout = "row",
   size = 200,
+  legendClassName,
 }: {
   data: ChartDatum[];
   centerValue?: string;
   centerLabel?: string;
   layout?: "row" | "column";
   size?: number;
+  legendClassName?: string;
 }) {
   return (
     <div
@@ -65,12 +67,13 @@ export function DonutChart({
         className={cn(
           "grid w-full gap-x-5 gap-y-3 text-[13px]",
           layout === "row" ? "grid-cols-1" : "grid-cols-2",
+          legendClassName,
         )}
       >
         {data.map((d) => (
           <li key={d.name} className="flex items-center gap-2">
             <span className="size-2.5 shrink-0 rounded-full" style={{ background: d.color }} />
-            <span className="truncate text-foreground/80">{d.name}</span>
+            <span className="min-w-0 break-words text-foreground/80">{d.name}</span>
             <span className="ml-auto font-semibold text-foreground">{d.value}</span>
           </li>
         ))}

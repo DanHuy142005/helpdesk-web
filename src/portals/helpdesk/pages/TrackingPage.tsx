@@ -1,100 +1,74 @@
-import { usePortalData, useActions } from "@/shared";
-import { Clock3, MessageSquare } from "lucide-react";
-
-import { cn } from "@/shared";
 import {
+  DataTable,
   PageHeader,
   PriorityBadge,
-  UserAvatar,
-  statusTone,
-  toneDot,
-  type TicketPriority,
-  type TicketStatus,
+  SectionCard,
+  StatusBadge,
+  useActions,
+  usePortalData,
+  type Column,
 } from "@/shared";
+import type { QueueTicket } from "../data";
 
-interface Card {
-  id: string;
-  title: string;
-  owner: string;
-  priority: TicketPriority;
-  time: string;
-  comments: number;
-}
+const columns: Column<QueueTicket>[] = [
+  {
+    key: "id",
+    header: "Mã Ticket",
+    cell: (ticket) => <span className="font-semibold text-primary">{ticket.id}</span>,
+  },
+  {
+    key: "title",
+    header: "Yêu cầu",
+    cell: (ticket) => (
+      <div className="min-w-40">
+        <p className="font-semibold">{ticket.title}</p>
+        <p className="text-xs text-muted-foreground">{ticket.category}</p>
+      </div>
+    ),
+  },
+  { key: "requester", header: "Người yêu cầu", cell: (ticket) => ticket.requester },
+  { key: "assignee", header: "Người xử lý", cell: (ticket) => ticket.assignee },
+  {
+    key: "priority",
+    header: "Ưu tiên",
+    cell: (ticket) => <PriorityBadge priority={ticket.priority} />,
+  },
+  { key: "status", header: "Trạng thái", cell: (ticket) => <StatusBadge status={ticket.status} /> },
+  { key: "comments", header: "Trao đổi", align: "center", cell: (ticket) => ticket.comment_count },
+  { key: "updated", header: "Cập nhật lần cuối", cell: (ticket) => ticket.updatedAt },
+];
 
 export function HelpdeskTrackingPage() {
-  const { queue, stats, workspace } = usePortalData();
-  const actions = useActions();
-  const columns = (
-    ["Mới", "Đang xử lý", "Chờ phản hồi", "Đã giải quyết", "Đã đóng"] as TicketStatus[]
-  ).map((status) => ({
-    status,
-    cards: queue
-      .filter((t) => t.status === status)
-      .map((t) => ({
-        id: t.id,
-        title: t.title,
-        owner: t.assignee,
-        priority: t.priority,
-        time: t.updatedAt,
-        comments: t.comment_count,
-      })),
-  }));
+  const { queue } = usePortalData();
+  const { openTicket } = useActions();
+  const rows = [...queue].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+
   return (
     <div>
       <PageHeader
         eyebrow="Điều phối"
         title="Theo dõi công việc"
-        description="Theo dõi tiến độ các Ticket đang do bạn phụ trách."
+        description="Theo dõi tiến độ Ticket được giao và mở từng Ticket để xem chi tiết."
       />
-      <div className="scrollbar-thin -mx-1 flex gap-4 overflow-x-auto px-1 pb-2">
-        {columns.map((col) => (
-          <div key={col.status} className="w-[280px] shrink-0 rounded-card bg-surface/80 p-3">
-            <div className="mb-3 flex items-center justify-between px-1">
-              <div className="flex items-center gap-2">
-                <span className={cn("size-2.5 rounded-full", toneDot[statusTone[col.status]])} />
-                <h3 className="text-sm font-bold">{col.status}</h3>
-              </div>
-              <span className="rounded-md bg-card px-2 py-0.5 text-xs font-bold text-muted-foreground">
-                {col.cards.length}
-              </span>
-            </div>
-            <div className="space-y-3">
-              {col.cards.map((card) => (
-                <article
-                  key={card.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => actions.openTicket(card.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") actions.openTicket(card.id);
-                  }}
-                  className="card-surface p-4 transition-transform hover:-translate-y-0.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-primary">{card.id}</span>
-                    <PriorityBadge priority={card.priority} />
-                  </div>
-                  <p className="mt-2 text-sm font-semibold leading-snug">{card.title}</p>
-                  <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span className="flex items-center gap-1.5">
-                      <UserAvatar name={card.owner} className="size-6 rounded-lg text-[9px]" />
-                      {card.owner.split(" ").slice(-1)}
-                    </span>
-                    <span className="flex items-center gap-3">
-                      <span className="flex items-center gap-1">
-                        <MessageSquare className="size-3.5" /> {card.comments}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Clock3 className="size-3.5" /> {card.time}
-                      </span>
-                    </span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
+      <SectionCard>
+        <DataTable
+          columns={columns}
+          rows={rows}
+          filters={[
+            { label: "Trạng thái", value: (ticket) => ticket.status },
+            { label: "Mức ưu tiên", value: (ticket) => ticket.priority },
+            { label: "Loại yêu cầu", value: (ticket) => ticket.category },
+            { label: "Phòng ban", value: (ticket) => ticket.department },
+          ]}
+          getRowKey={(ticket) => ticket.id}
+          searchText={(ticket) =>
+            `${ticket.id} ${ticket.title} ${ticket.requester} ${ticket.assignee}`
+          }
+          searchPlaceholder="Tìm mã, tiêu đề, người yêu cầu..."
+          totalLabel="Ticket"
+          onRowClick={(ticket) => openTicket(ticket.id)}
+        />
+      </SectionCard>
     </div>
   );
 }

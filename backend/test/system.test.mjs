@@ -101,6 +101,82 @@ test("Authentication, CSRF, origin and server-side role checks", async () => {
   assert(w.body.users.every((u) => u.id === accounts.user.id));
   assert(!JSON.stringify(w.body).includes("password_hash"));
 });
+test("Employee import is Admin-only and rolls back the batch when a row conflicts", async () => {
+  const employee = {
+    code: "NV-IMPORT01",
+    name: "Nhân viên nhập Excel",
+    email: "employee-import01@nexdesk.local",
+    phone: "0907743265",
+    role: "end-user",
+    department_id: null,
+    position: "",
+    active: true,
+    password,
+  };
+  const first = { row: 2, employee };
+  const second = {
+    row: 4,
+    employee: {
+      ...employee,
+      code: "NV-IMPORT02",
+      email: "employee-import02@nexdesk.local",
+      phone: "",
+    },
+  };
+  const path = "/users/import";
+  await call(accounts.helpdesk, "post", path, { rows: [first] }).expect(403);
+  const invalid = await call(accounts.admin, "post", path, {
+    rows: [first, { ...second, employee: { ...second.employee, password: "" } }],
+  }).expect(400);
+  assert.match(invalid.body.error, /Dòng 4.*Mật khẩu/);
+  const conflict = await call(accounts.admin, "post", path, {
+    rows: [first, { ...second, employee: { ...second.employee, email: employee.email } }],
+  }).expect(409);
+  assert.match(conflict.body.error, /Dòng 4.*Email/);
+  assert.equal(
+    (await pool.query("SELECT id FROM users WHERE code=$1", [employee.code])).rowCount,
+    0,
+  );
+  const response = await call(accounts.admin, "post", path, { rows: [first, second] }).expect(201);
+  assert.deepEqual(response.body, { count: 2 });
+  await request(app).post("/api/auth/login").send({ email: employee.email, password }).expect(200);
+  const { rows } = await pool.query(
+    `SELECT u.phone, a.details FROM users u JOIN audit_log a
+    ON a.entity_id=u.id::text AND a.entity='users' AND a.action='create' WHERE u.code=$1`,
+    [employee.code],
+  );
+  assert.equal(rows[0].phone, "+84907743265");
+  assert(!JSON.stringify(rows[0].details).includes("password"));
+});
+
+test("Admin can delete a document and its attachments while keeping the audit trail", async () => {
+  const { body: document } = await call(accounts.admin, "post", "/documents", {
+    title: "Tài liệu cần xóa",
+    category: "Hướng dẫn",
+    content: "Nội dung tài liệu kiểm thử thao tác xóa.",
+    visibility: "internal",
+    published: false,
+  }).expect(201);
+  const path = `/documents/${document.id}`;
+  const { body: attachment } = await accounts.admin.agent
+    .post(`/api${path}/attachments`)
+    .set("X-CSRF-Token", accounts.admin.csrf)
+    .attach("file", Buffer.from("Tệp đính kèm"), {
+      filename: "notes.txt",
+      contentType: "text/plain",
+    })
+    .expect(201);
+  await call(accounts.helpdesk, "delete", path).expect(403);
+  await call(accounts.admin, "delete", path).expect(200);
+  await accounts.admin.agent.get(`/api${path}`).expect(404);
+  await accounts.admin.agent.get(`/api/attachments/${attachment.id}`).expect(404);
+  const audit = await pool.query(
+    "SELECT actor_id FROM audit_log WHERE entity_id=$1 AND entity='documents' AND action='delete'",
+    [document.id],
+  );
+  assert.equal(audit.rows[0].actor_id, accounts.admin.id);
+});
+
 test("Validation, no cross-user ticket access, and SQL parameterization", async () => {
   const delegated = {
     title: "Admin tạo yêu cầu hỗ trợ",
