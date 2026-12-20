@@ -103,7 +103,7 @@ export function AdminSoftwarePage() {
             workspace.software.filter(
               (s) =>
                 s.expires &&
-                Date.parse(s.expires) >= Date.now() &&
+                Date.parse(s.expires) >= new Date().setHours(0, 0, 0, 0) &&
                 Date.parse(s.expires) <= Date.now() + 30 * 86400000,
             ).length
           }
