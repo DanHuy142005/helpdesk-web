@@ -2,7 +2,9 @@ import { chromium } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
-const accounts = JSON.parse(await readFile(".runtime/demo-accounts.json", "utf8"));
+const accounts = JSON.parse(
+  await readFile(process.env.E2E_ACCOUNTS_FILE || ".runtime/demo-accounts.json", "utf8"),
+);
 const origin = process.env.E2E_ORIGIN || "http://127.0.0.1:5173";
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const context = await browser.newContext(),
@@ -92,6 +94,8 @@ try {
   await page.getByLabel("Phiên bản", { exact: true }).fill("1.0");
   await page.getByLabel("Số license", { exact: true }).fill("1");
   await save();
+  // The catalogue is paginated, so search instead of expecting the first page.
+  await page.getByPlaceholder("Tìm phần mềm, nhà cung cấp...").fill("Software QA " + suffix);
   await page
     .getByRole("row")
     .filter({ hasText: "Software QA " + suffix })

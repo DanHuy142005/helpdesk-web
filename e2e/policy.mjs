@@ -101,7 +101,9 @@ try {
     await handler.getByRole("dialog").getByRole("button").filter({ hasText: ticket.id }).click();
     const detail = handler.getByRole("dialog");
     await expect(detail.getByText("Đã quá hạn SLA", { exact: true })).toBeVisible();
-    assert.equal(await detail.getByRole("combobox").count(), 0);
+    // Handlers must not see classification controls; a Technician does see the Helpdesk picker.
+    for (const label of ["Mức ưu tiên", "Loại yêu cầu", "Thiết bị liên quan"])
+      assert.equal(await detail.getByLabel(label, { exact: true }).count(), 0);
     await detail.getByRole("button", { name: "Close", exact: true }).click();
     await expect
       .poll(

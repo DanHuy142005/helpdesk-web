@@ -1,5 +1,6 @@
 /** Semantic color "tones" shared by badges, icons and KPI accents. */
-export type Tone = "primary" | "success" | "warning" | "info" | "danger" | "lavender" | "cyan" | "muted";
+export type Tone =
+  "primary" | "success" | "warning" | "info" | "danger" | "lavender" | "cyan" | "muted";
 
 export const toneSoft: Record<Tone, string> = {
   primary: "bg-primary/10 text-primary",

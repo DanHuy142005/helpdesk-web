@@ -1,0 +1,27 @@
+
+name: helpdesk-docker
+
+services:
+  app:
+    image: helpdesk-app:0.1.0
+    container_name: helpdesk-app
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    env_file:
+      - .env.docker
+
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      APP_ORIGIN: "http://localhost:8080,http://127.0.0.1:8080"
+
+    volumes:
+      - type: bind
+        source: ./.runtime/supabase-ca.crt
+        target: /app/.runtime/supabase-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false

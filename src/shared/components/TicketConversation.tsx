@@ -107,6 +107,7 @@ export function TicketConversation({
               }
               setBody("");
             } catch {
+              // useWrite already shows the error; keep the form open for a retry.
             } finally {
               setPending(false);
             }

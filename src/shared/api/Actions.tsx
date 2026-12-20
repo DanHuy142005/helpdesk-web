@@ -241,6 +241,7 @@ export function FileUpload({ entity, id }: { entity: "tickets" | "documents"; id
             await write(`/${entity}/${encodeURIComponent(id)}/attachments`, body);
             toast.success("Đã lưu tệp.");
           } catch {
+            // useWrite already shows the error; keep the form open for a retry.
           } finally {
             setPending(false);
           }
@@ -560,7 +561,9 @@ function EntityForm({
                 try {
                   await write("/" + entity + "/" + encodeURIComponent(id), {}, "DELETE");
                   close();
-                } catch {}
+                } catch {
+                  // useWrite already shows the error; keep the form open for a retry.
+                }
               }}
             >
               Xóa bản ghi
@@ -632,6 +635,7 @@ function AssignmentForm({ id }: { id: string }) {
           });
           toast.success("Đã cập nhật cấp phát.");
         } catch {
+          // useWrite already shows the error; keep the form open for a retry.
         } finally {
           setPending(false);
         }
@@ -700,6 +704,7 @@ function LicenseForm({ id }: { id: string }) {
           });
           toast.success("Đã cập nhật license.");
         } catch {
+          // useWrite already shows the error; keep the form open for a retry.
         } finally {
           setPending(false);
         }
@@ -786,6 +791,7 @@ function NewTicketForm({ close }: { close: () => void }) {
           toast.success("Đã tạo " + t.id);
           close();
         } catch {
+          // useWrite already shows the error; keep the form open for a retry.
         } finally {
           setPending(false);
         }
@@ -852,7 +858,9 @@ function PasswordForm() {
             confirmPassword: f.get("confirmPassword"),
           });
           window.location.assign("/");
-        } catch {}
+        } catch {
+          // useWrite already shows the error; keep the form open for a retry.
+        }
       }}
     >
       <Field label="Mật khẩu hiện tại">

@@ -113,6 +113,7 @@ export function TicketDetailPanel({ id }: { id: string }) {
                     setComment("");
                     toast.success("Đã lưu ghi chú.");
                   } catch {
+                    // useWrite already shows the error; keep the form open for a retry.
                   } finally {
                     setPending(false);
                   }

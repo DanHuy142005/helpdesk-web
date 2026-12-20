@@ -49,6 +49,7 @@ export function TicketClassification({ ticket }: { ticket: ApiTicket }) {
         actions.notify("Đã phân công", "Nhân viên được chọn đã nhận được phân công xử lý yêu cầu.");
       else toast.success(admin ? "Đã lưu quyết định phân loại." : "Đã cập nhật thông tin đề xuất.");
     } catch {
+      // useWrite already shows the error; keep the form open for a retry.
     } finally {
       setPending(false);
     }
