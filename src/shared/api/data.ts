@@ -110,7 +110,7 @@ export function usePortalData(range?: { from: string; to: string }) {
     ...d,
     code: d.id,
     openTickets: d.open_tickets,
-    satisfaction: d.satisfaction ?? 0,
+    satisfaction: d.satisfaction,
   }));
   const documents = w.documents.map((d) => ({
     ...d,

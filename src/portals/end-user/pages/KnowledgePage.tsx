@@ -14,7 +14,8 @@ export function EndUserKnowledgePage() {
   const q = query.trim().toLowerCase();
   const list = articles.filter(
     (a) =>
-      (!cat || a.category === cat) && (!q || `${a.title} ${a.summary}`.toLowerCase().includes(q)),
+      (!cat || a.category === cat) &&
+      (!q || `${a.title} ${a.summary} ${a.content}`.toLowerCase().includes(q)),
   );
 
   return (
