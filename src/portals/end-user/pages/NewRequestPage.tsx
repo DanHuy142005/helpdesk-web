@@ -45,6 +45,7 @@ export function EndUserNewRequestPage() {
       );
       void navigate({ to: "/end-user/tickets" });
     } catch {
+      // useWrite already shows the error; keep the form open for a retry.
     } finally {
       setPending(false);
     }

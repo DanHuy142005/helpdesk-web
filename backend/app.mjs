@@ -108,13 +108,10 @@ export function createApp(
             ? "Số điện thoại không hợp lệ. Ví dụ: 0901234567 hoặc +84901234567."
             : issue.message,
       }));
-      return res
-        .status(400)
-        .json({
-          error:
-            fields.find((field) => field.field === "phone")?.message || "Dữ liệu không hợp lệ.",
-          fields,
-        });
+      return res.status(400).json({
+        error: fields.find((field) => field.field === "phone")?.message || "Dữ liệu không hợp lệ.",
+        fields,
+      });
     }
     if (error.code === "23505" && error.constraint === "users_phone_key") {
       const message = "Số điện thoại này đã liên kết với tài khoản khác.";

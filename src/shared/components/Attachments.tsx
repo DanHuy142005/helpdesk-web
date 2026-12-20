@@ -193,6 +193,7 @@ export function TicketAttachmentUpload({
               setFiles([]);
               toast.success("Đã lưu tệp đính kèm.");
             } catch {
+              // useWrite already shows the error; keep the form open for a retry.
             } finally {
               setPending(false);
             }

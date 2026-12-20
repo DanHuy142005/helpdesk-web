@@ -1,4 +1,12 @@
-import { BookOpen, LayoutDashboard, LifeBuoy, ListTodo, MessageSquareHeart, PlusCircle, Route } from "lucide-react";
+import {
+  BookOpen,
+  LayoutDashboard,
+  LifeBuoy,
+  ListTodo,
+  MessageSquareHeart,
+  PlusCircle,
+  Route,
+} from "lucide-react";
 
 import type { PortalConfig } from "@/shared";
 
@@ -8,7 +16,10 @@ export const endUserConfig: PortalConfig = {
   homeTo: "/end-user",
   brand: { name: "NexDesk", product: "Cổng hỗ trợ nhân viên", icon: LifeBuoy },
   user: { name: "Trần Thu Hà", role: "Kế toán viên · Tài chính", initials: "TH" },
-  greeting: { title: "Xin chào Hà, chúc bạn một ngày tốt lành", subtitle: "Bạn có 3 yêu cầu đang được xử lý" },
+  greeting: {
+    title: "Xin chào Hà, chúc bạn một ngày tốt lành",
+    subtitle: "Bạn có 3 yêu cầu đang được xử lý",
+  },
   searchPlaceholder: "Tìm hướng dẫn, mã Ticket...",
   nav: [
     {
