@@ -170,12 +170,7 @@ export function DataTable<T>({
           {Array.from({ length: pageCount }, (_, i) => i + 1)
             .filter((n) => n === 1 || n === pageCount || Math.abs(n - currentPage) <= 1)
             .map((n) => (
-              <PageBtn
-                key={n}
-                label={`Trang ${n}`}
-                active={n === currentPage}
-                onClick={() => setPage(n)}
-              >
+              <PageBtn key={n} active={n === currentPage} onClick={() => setPage(n)}>
                 {n}
               </PageBtn>
             ))}
@@ -200,7 +195,7 @@ function PageBtn({
   onClick,
 }: {
   children: ReactNode;
-  label: string;
+  label?: string;
   active?: boolean;
   disabled?: boolean;
   onClick: () => void;
