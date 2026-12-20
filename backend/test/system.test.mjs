@@ -1156,7 +1156,12 @@ test("Phone OTP recovery validates code, accepts seven characters, consumes proo
   await request(app)
     .post("/api/auth/password/otp/request")
     .send({ phone: account.phone })
-    .expect(429);
+    .expect(200);
+  assert.equal(
+    (await pool.query("SELECT token_hash FROM password_reset_otps WHERE user_id=$1", [account.id]))
+      .rows[0].token_hash,
+    stored.token_hash,
+  );
   const wrong = await request(app)
     .post("/api/auth/password/otp/verify")
     .send({ requestId, otp: "000000" })

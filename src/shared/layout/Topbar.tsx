@@ -92,6 +92,19 @@ export function Topbar({ config, onToggleSidebar, onOpenMobile }: TopbarProps) {
             className="card-surface absolute right-0 top-9 z-50 w-44 p-2 shadow-card"
           >
             <button
+              className="w-full rounded-lg p-2 text-left text-sm hover:bg-surface sm:hidden"
+              onClick={() => actions.openPanel({ type: "calendar" })}
+            >
+              Lịch
+            </button>
+            <button
+              className="w-full rounded-lg p-2 text-left text-sm hover:bg-surface sm:hidden"
+              onClick={() => actions.openPanel({ type: "notifications" })}
+            >
+              Thông báo
+              {workspace.data?.notifications.some((n) => !n.read_at) ? " •" : ""}
+            </button>
+            <button
               className="w-full rounded-lg p-2 text-left text-sm hover:bg-surface"
               onClick={() => actions.openPanel({ type: "password" })}
             >
