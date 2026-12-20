@@ -72,9 +72,11 @@ export function AdminDepartmentsPage() {
               <div className="mt-4">
                 <div className="mb-1.5 flex justify-between text-xs">
                   <span className="text-muted-foreground">Mức hài lòng</span>
-                  <span className="font-bold">{d.satisfaction}%</span>
+                  <span className="font-bold">
+                    {d.satisfaction == null ? "Chưa có đánh giá" : `${d.satisfaction}%`}
+                  </span>
                 </div>
-                <ProgressBar value={d.satisfaction} />
+                <ProgressBar value={d.satisfaction ?? 0} />
               </div>
             </div>
             <DeleteResourceButton

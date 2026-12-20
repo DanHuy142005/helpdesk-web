@@ -160,17 +160,30 @@ export function DataTable<T>({
           {totalLabel || "bản ghi"}
         </span>
         <div className="flex items-center gap-1">
-          <PageBtn disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>
+          <PageBtn
+            label="Trang trước"
+            disabled={currentPage === 1}
+            onClick={() => setPage(currentPage - 1)}
+          >
             <ChevronLeft className="size-3.5" />
           </PageBtn>
           {Array.from({ length: pageCount }, (_, i) => i + 1)
             .filter((n) => n === 1 || n === pageCount || Math.abs(n - currentPage) <= 1)
             .map((n) => (
-              <PageBtn key={n} active={n === currentPage} onClick={() => setPage(n)}>
+              <PageBtn
+                key={n}
+                label={`Trang ${n}`}
+                active={n === currentPage}
+                onClick={() => setPage(n)}
+              >
                 {n}
               </PageBtn>
             ))}
-          <PageBtn disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>
+          <PageBtn
+            label="Trang sau"
+            disabled={currentPage === pageCount}
+            onClick={() => setPage(currentPage + 1)}
+          >
             <ChevronRight className="size-3.5" />
           </PageBtn>
         </div>
@@ -181,11 +194,13 @@ export function DataTable<T>({
 
 function PageBtn({
   children,
+  label,
   active,
   disabled,
   onClick,
 }: {
   children: ReactNode;
+  label: string;
   active?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -193,6 +208,8 @@ function PageBtn({
   return (
     <button
       type="button"
+      aria-label={label}
+      aria-current={active ? "page" : undefined}
       disabled={disabled}
       onClick={onClick}
       className={cn(
