@@ -1,0 +1,18 @@
+
+node_modules
+.git
+.runtime
+.env
+.env.*
+dist
+dist-ssr
+.output
+.nitro
+.tanstack
+.docker-web
+.vscode
+doc
+golden sample
+test-results
+playwright-report
+*.log

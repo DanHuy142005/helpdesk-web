@@ -86,6 +86,7 @@ export function TicketLifecycleAction({
                     `Yêu cầu ${ticket.id} đã được ${deleting ? "xóa" : "thu hồi"}.`,
                   );
                 } catch {
+                  // useWrite already shows the error; keep the form open for a retry.
                 } finally {
                   setPending(false);
                 }
@@ -164,6 +165,7 @@ export function ResolveTicketButton({ ticket }: { ticket: ApiTicket }) {
                     "Yêu cầu đang chờ End User kiểm tra và xác nhận hoàn thành.",
                   );
                 } catch {
+                  // useWrite already shows the error; keep the form open for a retry.
                 } finally {
                   setPending(false);
                 }
@@ -248,6 +250,7 @@ export function TicketCompletionButton({
                     "Cảm ơn bạn đã xác nhận. Yêu cầu hỗ trợ đã được đóng.",
                   );
                 } catch {
+                  // useWrite already shows the error; keep the form open for a retry.
                 } finally {
                   setPending(false);
                 }
@@ -304,6 +307,7 @@ export function TicketResultReview({ ticket }: { ticket: ApiTicket }) {
                 "Người phụ trách sẽ tiếp tục hỗ trợ bạn trong cuộc trò chuyện này.",
               );
             } catch {
+              // useWrite already shows the error; keep the form open for a retry.
             } finally {
               setPending(false);
             }
@@ -377,6 +381,7 @@ export function ReturnToHelpdesk({
             `${selected.name} đã được giao xử lý yêu cầu ${ticket.id}.`,
           );
         } catch {
+          // useWrite already shows the error; keep the form open for a retry.
         } finally {
           setPending(false);
         }

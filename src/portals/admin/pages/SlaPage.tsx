@@ -82,6 +82,7 @@ function PolicyForm({ policy, saved }: { policy: TicketPolicy; saved: () => void
           saved();
           toast.success("Đã lưu chính sách Ticket.");
         } catch {
+          // useWrite already shows the error; keep the form open for a retry.
         } finally {
           setPending(false);
         }

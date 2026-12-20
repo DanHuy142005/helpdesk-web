@@ -52,7 +52,11 @@ export function PillBarChart({
   return (
     <div style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} barGap={4} margin={{ top: 8, right: 4, left: showYAxis ? -16 : 4, bottom: 0 }}>
+        <BarChart
+          data={data}
+          barGap={4}
+          margin={{ top: 8, right: 4, left: showYAxis ? -16 : 4, bottom: 0 }}
+        >
           <CartesianGrid vertical={false} strokeDasharray="4 6" stroke="var(--border)" />
           <XAxis
             dataKey={xKey}

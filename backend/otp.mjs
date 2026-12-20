@@ -41,7 +41,7 @@ export function mountOtpRoutes(app, pool) {
       ])
     ).rows[0];
     if (user) {
-      await transaction(pool, async (client) => {
+      const issued = await transaction(pool, async (client) => {
         const current = (
           await client.query(
             "SELECT id,phone,password_hash,active FROM users WHERE id=$1 FOR UPDATE",
@@ -58,11 +58,9 @@ export function mountOtpRoutes(app, pool) {
             user.id,
           ])
         ).rows[0];
-        assert(
-          !prior || Date.now() - new Date(prior.created_at).getTime() >= 60000,
-          429,
-          "Vui lòng chờ 60 giây trước khi yêu cầu mã mới.",
-        );
+        // Yêu cầu quá sớm: không phát hành mã mới nhưng vẫn trả cùng một phản hồi
+        // như mọi trường hợp khác, để không lộ số điện thoại nào có tài khoản.
+        if (prior && Date.now() - new Date(prior.created_at).getTime() < 60000) return false;
         await client.query("DELETE FROM password_reset_otps WHERE user_id=$1", [user.id]);
         await client.query(
           "INSERT INTO password_reset_otps(token_hash,user_id,phone,otp_hash,password_fingerprint,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '5 minutes')",
@@ -74,14 +72,17 @@ export function mountOtpRoutes(app, pool) {
             tokenHash(current.password_hash),
           ],
         );
+        return true;
       });
-      try {
-        await sendCode(phone, fixedCode);
-      } catch {
-        await pool.query("DELETE FROM password_reset_otps WHERE token_hash=$1", [
-          tokenHash(requestId),
-        ]);
-        assert(false, 503, "Chưa gửi được mã xác minh. Vui lòng thử lại sau.");
+      if (issued) {
+        try {
+          await sendCode(phone, fixedCode);
+        } catch {
+          await pool.query("DELETE FROM password_reset_otps WHERE token_hash=$1", [
+            tokenHash(requestId),
+          ]);
+          assert(false, 503, "Chưa gửi được mã xác minh. Vui lòng thử lại sau.");
+        }
       }
     }
     res.json({
