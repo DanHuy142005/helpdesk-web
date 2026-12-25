@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Trash2, Undo2 } from "lucide-react";
+import { CheckCircle2, Hourglass, Play, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -93,6 +93,92 @@ export function TicketLifecycleAction({
               }}
             >
               {pending ? "Đang xử lý…" : deleting ? "Xóa vĩnh viễn" : "Xác nhận thu hồi"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+/** Pause a ticket while waiting for the End User, or take it up again. */
+export function WaitTicketButton({ ticket }: { ticket: ApiTicket }) {
+  const [open, setOpen] = useState(false),
+    [reason, setReason] = useState(""),
+    [pending, setPending] = useState(false);
+  const write = useWrite(),
+    actions = useActions();
+  const send = async (action: "wait" | "resume") => {
+    setPending(true);
+    try {
+      await write(`/tickets/${ticket.id}/actions`, {
+        action,
+        version: ticket.version,
+        ...(action === "wait" ? { note: reason } : {}),
+      });
+      setOpen(false);
+      setReason("");
+      actions.notify(
+        action === "wait" ? "Đã chuyển sang Chờ phản hồi" : "Đã tiếp tục xử lý",
+        action === "wait"
+          ? "Ticket tự chuyển lại Đang xử lý khi End User trả lời."
+          : "Ticket đã trở lại trạng thái Đang xử lý.",
+      );
+    } catch {
+      // useWrite already shows the error; keep the form open for a retry.
+    } finally {
+      setPending(false);
+    }
+  };
+  if (ticket.status === "Chờ phản hồi")
+    return (
+      <Button type="button" variant="outline" disabled={pending} onClick={() => send("resume")}>
+        <Play /> {pending ? "Đang lưu…" : "Tiếp tục xử lý"}
+      </Button>
+    );
+  if (ticket.status !== "Đang xử lý") return null;
+  return (
+    <>
+      <Button type="button" variant="outline" disabled={pending} onClick={() => setOpen(true)}>
+        <Hourglass /> Chờ phản hồi
+      </Button>
+      <AlertDialog
+        open={open}
+        onOpenChange={(value) => {
+          if (!pending) setOpen(value);
+        }}
+      >
+        <AlertDialogContent className="w-[calc(100%-2rem)] rounded-[20px]">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Chuyển Ticket sang Chờ phản hồi?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Dùng khi cần End User cung cấp thêm thông tin. Khi End User trả lời trong hội thoại,
+              Ticket tự trở lại Đang xử lý.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Field label="Cần End User phản hồi điều gì?">
+            <textarea
+              aria-label="Lý do chờ phản hồi"
+              className="field h-auto py-3"
+              rows={3}
+              minLength={5}
+              maxLength={10000}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="VD: Cần ảnh chụp thông báo lỗi…"
+              disabled={pending}
+            />
+          </Field>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={pending}>Quay lại</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={pending || reason.trim().length < 5}
+              onClick={(event) => {
+                event.preventDefault();
+                void send("wait");
+              }}
+            >
+              {pending ? "Đang lưu…" : "Chờ phản hồi"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

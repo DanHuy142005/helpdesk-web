@@ -1,12 +1,18 @@
+import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { rateLimit } from "express-rate-limit";
 import { transaction } from "./db.mjs";
 import { assert, newToken, tokenHash } from "./security.mjs";
 import { phoneSchema, maskPhone } from "./phone.mjs";
 
-// Fixed verification code requested for the current deployment. SMS delivery
-// is reported only when a configured gateway actually accepts the message.
-const fixedCode = "123456";
+// On a local machine without an SMS gateway the code is always 123456 so the team can test.
+// In production a fixed code would let anyone who knows a phone number take over the
+// account: there the code is random and is only ever sent by SMS. Without a gateway,
+// recovery is switched off and the Admin resets the password instead.
+const localCode = "123456";
+const production = () => process.env.NODE_ENV === "production";
+const newCode = () =>
+  process.env.SMS_WEBHOOK_URL ? String(randomInt(0, 1000000)).padStart(6, "0") : localCode;
 async function sendCode(phone, code) {
   if (!process.env.SMS_WEBHOOK_URL) return false;
   const response = await fetch(process.env.SMS_WEBHOOK_URL, {
@@ -34,7 +40,13 @@ export function mountOtpRoutes(app, pool) {
   });
   app.post("/api/auth/password/otp/request", limit, async (req, res) => {
     const { phone } = z.object({ phone: phoneSchema }).strict().parse(req.body);
-    const requestId = newToken();
+    assert(
+      process.env.SMS_WEBHOOK_URL || !production(),
+      503,
+      "Hệ thống chưa gửi được mã OTP qua SMS. Vui lòng liên hệ Admin để đặt lại mật khẩu.",
+    );
+    const requestId = newToken(),
+      code = newCode();
     const user = (
       await pool.query("SELECT id,phone,password_hash FROM users WHERE phone=$1 AND active", [
         phone,
@@ -68,7 +80,7 @@ export function mountOtpRoutes(app, pool) {
             tokenHash(requestId),
             user.id,
             phone,
-            tokenHash(requestId + fixedCode),
+            tokenHash(requestId + code),
             tokenHash(current.password_hash),
           ],
         );
@@ -76,7 +88,7 @@ export function mountOtpRoutes(app, pool) {
       });
       if (issued) {
         try {
-          await sendCode(phone, fixedCode);
+          await sendCode(phone, code);
         } catch {
           await pool.query("DELETE FROM password_reset_otps WHERE token_hash=$1", [
             tokenHash(requestId),

@@ -4,6 +4,7 @@ export * from "./types";
 export * from "./lib/head";
 export * from "./lib/tones";
 export * from "./lib/ticket";
+export * from "./lib/date";
 export * from "./layout/PortalShell";
 export * from "./components/PageHeader";
 export * from "./components/SectionCard";

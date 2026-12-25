@@ -16,11 +16,14 @@ export function createApp(
 ) {
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", trustProxy(process.env.TRUST_PROXY));
   app.use(helmet());
   app.use("/api", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
+  // A document may hold 100,000 characters; in JSON one character can take up to 6 bytes.
+  app.use("/api/documents", express.json({ limit: "640kb" }));
   app.use("/api", express.json({ limit: "160kb" }));
   app.use("/api", (req, _res, next) => {
     if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
@@ -99,7 +102,7 @@ export function createApp(
   app.use("/api/tickets", ticketRouter(pool));
   app.use("/api", resourceRouter(pool));
   app.use("/api", (_req, _res, next) => next(new HttpError(404, "API không tồn tại.")));
-  app.use((error, _req, res, _next) => {
+  app.use((error, req, res, _next) => {
     if (error instanceof ZodError) {
       const fields = error.issues.map((issue) => ({
         field: issue.path.join("."),
@@ -123,19 +126,65 @@ export function createApp(
       return res
         .status(409)
         .json({ error: "Bản ghi đang được liên kết hoặc dữ liệu tham chiếu không hợp lệ." });
-    if (error.code === "23514" || error.code === "22P02")
+    // Class 22 is invalid data sent by the client (bad number, text too long, ...).
+    if (error.code === "23514" || /^22/.test(error.code || ""))
       return res.status(400).json({ error: "Giá trị dữ liệu không hợp lệ." });
+    if (error.type === "entity.too.large")
+      return res.status(413).json({ error: "Nội dung gửi lên quá lớn." });
+    if (error.type === "entity.parse.failed")
+      return res.status(400).json({ error: "Dữ liệu gửi lên không đúng định dạng JSON." });
     if (error.code === "LIMIT_FILE_SIZE")
       return res.status(413).json({ error: "Tệp vượt quá 5 MB." });
     if (error.code === "LIMIT_FILE_COUNT" || error.code === "LIMIT_UNEXPECTED_FILE")
       return res.status(400).json({ error: "Chỉ được đính kèm tối đa 10 tệp trong mỗi lần gửi." });
+    if (error.name === "MulterError")
+      return res.status(400).json({ error: "Tệp đính kèm không hợp lệ." });
     if (error instanceof HttpError) return res.status(error.status).json({ error: error.message });
-    const status = error.status || 400;
-    if (status >= 500 || (!error.status && !error.code && !(error instanceof SyntaxError))) {
-      console.error("API failure:", error.name, error.code || "unexpected");
-      return res.status(500).json({ error: "Không thể xử lý yêu cầu. Vui lòng thử lại." });
-    }
-    res.status(status).json({ error: error.status ? error.message : "Yêu cầu không hợp lệ." });
+    if (error.status >= 400 && error.status < 500)
+      return res.status(error.status).json({ error: "Yêu cầu không hợp lệ." });
+    // Anything else is a server fault, never the client's: log it and answer 5xx.
+    const unavailable = isDatabaseUnavailable(error);
+    console.error(
+      "API failure:",
+      req.method,
+      req.originalUrl.split("?")[0],
+      error.name,
+      error.code || error.message,
+    );
+    if (unavailable)
+      return res
+        .status(503)
+        .json({ error: "Không kết nối được cơ sở dữ liệu. Vui lòng thử lại sau ít phút." });
+    res.status(500).json({ error: "Không thể xử lý yêu cầu. Vui lòng thử lại." });
   });
   return app;
+}
+
+// Behind Caddy, Docker or the Vite dev server every request arrives from a private or loopback
+// address. Trusting those hops lets req.ip be the real visitor, so one visitor's failed logins
+// do not lock out everyone. TRUST_PROXY overrides it: "false", a hop count, or an address list.
+export function trustProxy(value = "loopback, linklocal, uniquelocal") {
+  const text = value.trim();
+  if (text === "false" || text === "") return false;
+  if (/^\d+$/.test(text)) return Number(text);
+  return text;
+}
+
+// Network errors, PostgreSQL connection classes 08/57P, too many connections, pool timeouts.
+const unavailableCodes = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EPIPE",
+  "53300",
+]);
+function isDatabaseUnavailable(error) {
+  const code = String(error.code || "");
+  return (
+    unavailableCodes.has(code) ||
+    /^(08|57P)/.test(code) ||
+    /Connection terminated|timeout exceeded when trying to connect/i.test(error.message || "")
+  );
 }

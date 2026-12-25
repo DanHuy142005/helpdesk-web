@@ -99,9 +99,9 @@ describe("portal statistics", () => {
   });
 });
 
-// Confirmed defects. `it.fails` turns red once the code is fixed: then change it to `it`.
-describe("known defects", () => {
-  it.fails("a date filter uses the Vietnamese calendar day, not the UTC day", () => {
+// Regression tests for defects 4 and 8 of the 20/12/2026 test report.
+describe("Vietnamese calendar", () => {
+  it("a date filter uses the Vietnamese calendar day, not the UTC day", () => {
     // 02:00 on 10 December in Vietnam.
     const { tickets } = load([ticket({ created_at: "2026-12-09T19:00:00.000Z" })], {
       from: "2026-12-10",
@@ -110,7 +110,7 @@ describe("known defects", () => {
     expect(tickets).toHaveLength(1);
   });
 
-  it.fails("the 12-month SLA trend ignores the same month of earlier years", () => {
+  it("the 12-month SLA trend ignores the same month of earlier years", () => {
     const accepted = (created: Date, wait: number) =>
       ticket({
         created_at: created.toISOString(),
@@ -121,5 +121,16 @@ describe("known defects", () => {
       accepted(new Date(2024, 11, 14, 12), 1000),
     ]);
     expect(slaTrend.at(-1)!.phanHoi).toBe(10);
+  });
+});
+
+describe("Vietnamese calendar helpers", () => {
+  it("convert instants to Vietnamese days, months and hours", async () => {
+    const { vnDate, vnMonth, vnHour, addDays, addMonths } = await import("@/shared/lib/date");
+    expect(vnDate("2026-12-31T17:30:00Z")).toBe("2027-01-01");
+    expect(vnMonth("2026-12-31T17:30:00Z")).toBe("2027-01");
+    expect(vnHour("2026-12-09T19:00:00Z")).toBe(2);
+    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+    expect(addMonths("2026-01", -11)).toBe("2025-02");
   });
 });

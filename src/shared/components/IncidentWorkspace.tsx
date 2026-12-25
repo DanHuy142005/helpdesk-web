@@ -8,7 +8,7 @@ import { PriorityBadge, StatusBadge } from "./StatusBadge";
 import { TicketConversation } from "./TicketConversation";
 import { AttachmentGallery, TicketAttachmentUpload } from "./Attachments";
 import { TicketHistory } from "./TicketHistory";
-import { ResolveTicketButton, ReturnToHelpdesk } from "./TicketOutcomes";
+import { ResolveTicketButton, ReturnToHelpdesk, WaitTicketButton } from "./TicketOutcomes";
 
 import { SlaWarning, AutoCloseNotice } from "./TicketSla";
 
@@ -81,7 +81,12 @@ export function IncidentWorkspace() {
               <TicketConversation
                 ticket={ticket}
                 expanded
-                actions={<ResolveTicketButton ticket={ticket} />}
+                actions={
+                  <>
+                    <WaitTicketButton ticket={ticket} />
+                    <ResolveTicketButton ticket={ticket} />
+                  </>
+                }
               />
               {ticket.status === "Đã giải quyết" && (
                 <SectionCard title="Chờ End User xác nhận">
