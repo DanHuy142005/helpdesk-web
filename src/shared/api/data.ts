@@ -1,6 +1,7 @@
 import { useWorkspace } from "./client";
 import { chartColors as c } from "../lib/chartColors";
 import { isOpenTicketStatus, type TicketStatus } from "../lib/ticket";
+import { addDays, addMonths, vnDate, vnHour, vnMonth } from "../lib/date";
 import type { Tone } from "../lib/tones";
 import type { Role } from "./types";
 export const categories = [
@@ -33,8 +34,8 @@ export function usePortalData(range?: { from: string; to: string }) {
   const now = new Date(w.serverTime);
   const rawTickets = w.tickets.filter(
     (t) =>
-      (!range?.from || t.created_at.slice(0, 10) >= range.from) &&
-      (!range?.to || t.created_at.slice(0, 10) <= range.to),
+      (!range?.from || vnDate(t.created_at) >= range.from) &&
+      (!range?.to || vnDate(t.created_at) <= range.to),
   );
   const tickets = rawTickets.map((t) => ({
     ...t,
@@ -68,12 +69,14 @@ export function usePortalData(range?: { from: string; to: string }) {
           " phút",
     slaRisk: isOpenTicketStatus(t.status) && Date.parse(t.due_at) - now.getTime() < 15 * 60000,
   }));
+  const today = vnDate(now),
+    thisMonth = vnMonth(now);
   const monthlyTickets = Array.from({ length: 12 }, (_, i) => {
-    const date = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1),
-      key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-    const month = tickets.filter((t) => t.created_at.startsWith(key));
+    const key = addMonths(thisMonth, i - 11);
+    const month = tickets.filter((t) => vnMonth(t.created_at) === key);
     return {
-      month: `T${date.getMonth() + 1}`,
+      key,
+      month: `T${Number(key.slice(5))}`,
       moi: month.filter((t) => t.status === "Mới").length,
       dangXuLy: month.filter((t) => isOpenTicketStatus(t.status) && t.status !== "Mới").length,
       daGiaiQuyet: month.filter((t) => completed(t.status)).length,
@@ -190,12 +193,7 @@ export function usePortalData(range?: { from: string; to: string }) {
     resolved: tickets.filter((t) => t.status === "Đã giải quyết").length,
     closed: tickets.filter((t) => t.status === "Đã đóng").length,
     solved: solved.length,
-    monthSolved: solved.filter(
-      (t) =>
-        t.resolved_at &&
-        new Date(t.resolved_at).getMonth() === now.getMonth() &&
-        new Date(t.resolved_at).getFullYear() === now.getFullYear(),
-    ).length,
+    monthSolved: solved.filter((t) => t.resolved_at && vnMonth(t.resolved_at) === thisMonth).length,
     weekSolved: solved.filter(
       (t) => t.resolved_at && now.getTime() - Date.parse(t.resolved_at) <= 7 * 86400000,
     ).length,
@@ -230,34 +228,24 @@ export function usePortalData(range?: { from: string; to: string }) {
     departments: w.departments.length,
     assets: w.assets.length,
     views: w.documents.reduce((n, d) => n + d.views, 0),
-    month: tickets.filter(
-      (t) =>
-        new Date(t.created_at).getMonth() === now.getMonth() &&
-        new Date(t.created_at).getFullYear() === now.getFullYear(),
-    ).length,
+    month: tickets.filter((t) => vnMonth(t.created_at) === thisMonth).length,
   };
   const hourly = Array.from({ length: 24 }, (_, hour) => ({
     hour: `${hour}h`,
-    tiepNhan: tickets.filter(
-      (t) =>
-        new Date(t.created_at).toDateString() === now.toDateString() &&
-        new Date(t.created_at).getHours() === hour,
-    ).length,
+    tiepNhan: tickets.filter((t) => vnDate(t.created_at) === today && vnHour(t.created_at) === hour)
+      .length,
     xuLy: solved.filter(
-      (t) =>
-        t.resolved_at &&
-        new Date(t.resolved_at).toDateString() === now.toDateString() &&
-        new Date(t.resolved_at).getHours() === hour,
+      (t) => t.resolved_at && vnDate(t.resolved_at) === today && vnHour(t.resolved_at) === hour,
     ).length,
   }));
   const weekly = Array.from({ length: 7 }, (_, i) => {
-    const date = new Date(now);
-    date.setDate(now.getDate() - 6 + i);
-    const items = tickets.filter(
-      (t) => new Date(t.created_at).toDateString() === date.toDateString(),
-    );
+    const day = addDays(today, i - 6);
+    const items = tickets.filter((t) => vnDate(t.created_at) === day);
     return {
-      day: date.toLocaleDateString("vi-VN", { weekday: "short" }),
+      day: new Date(day + "T12:00:00Z").toLocaleDateString("vi-VN", {
+        weekday: "short",
+        timeZone: "UTC",
+      }),
       hoanThanh: items.filter((t) => completed(t.status)).length,
       dangXuLy: items.filter((t) => t.status === "Đang xử lý").length,
       moi: items.filter((t) => t.status === "Mới" || t.status === "Đã chuyển").length,
@@ -272,9 +260,7 @@ export function usePortalData(range?: { from: string; to: string }) {
         .length,
     }));
   const slaTrend = monthlyTickets.map((month) => {
-    const items = tickets.filter(
-      (t) => `T${new Date(t.created_at).getMonth() + 1}` === month.month,
-    );
+    const items = tickets.filter((t) => vnMonth(t.created_at) === month.key);
     return {
       week: month.month,
       phanHoi: avg(
@@ -337,7 +323,7 @@ export function usePortalData(range?: { from: string; to: string }) {
     devices: assets,
     weekly,
     schedule: jobs
-      .filter((j) => new Date(j.due_at).toDateString() === now.toDateString())
+      .filter((j) => vnDate(j.due_at) === today)
       .map((j) => ({
         id: j.id,
         time: time(j.due_at),

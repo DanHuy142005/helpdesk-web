@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { transaction } from "./db.mjs";
 import { mountOtpRoutes } from "./otp.mjs";
 import {
@@ -49,11 +49,12 @@ function readCookie(req, name) {
     .find((part) => part.startsWith(name + "="))
     ?.slice(name.length + 1);
 }
-function limiter(limit, error, skipSuccessfulRequests = false) {
+function limiter(limit, error, skipSuccessfulRequests = false, keyGenerator) {
   return rateLimit({
     windowMs: 15 * 60 * 1000,
     limit,
     skipSuccessfulRequests,
+    ...(keyGenerator ? { keyGenerator } : {}),
     standardHeaders: "draft-8",
     legacyHeaders: false,
     message: { error },
@@ -63,7 +64,21 @@ function limiter(limit, error, skipSuccessfulRequests = false) {
 export function mountAuthentication(app, pool) {
   app.post(
     "/api/auth/login",
-    limiter(30, "Đăng nhập quá nhiều lần. Thử lại sau 15 phút.", true),
+    // Failed logins are counted per visitor and email, so guessing one account does not
+    // lock the others; a wider per-visitor limit still stops trying many emails.
+    limiter(100, "Đăng nhập quá nhiều lần. Thử lại sau 15 phút.", true),
+    limiter(
+      30,
+      "Đăng nhập quá nhiều lần. Thử lại sau 15 phút.",
+      true,
+      (req) =>
+        ipKeyGenerator(req.ip || "") +
+        "|" +
+        String(req.body?.email || "")
+          .trim()
+          .toLowerCase()
+          .slice(0, 254),
+    ),
     async (req, res) => {
       const input = z
         .object({ email, password: z.string().min(1).max(128) })

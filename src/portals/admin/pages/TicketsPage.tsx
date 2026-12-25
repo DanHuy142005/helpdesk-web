@@ -1,4 +1,4 @@
-import { isOpenTicketStatus, isOverdue, usePortalData, useActions } from "@/shared";
+import { isOpenTicketStatus, isOverdue, usePortalData, useActions, vnDate } from "@/shared";
 import { AlarmClock, CheckCircle2, Inbox, Plus, Ticket } from "lucide-react";
 import { useState } from "react";
 
@@ -28,8 +28,8 @@ export function AdminTicketsPage() {
   const rows = baseRows.filter(
     (t) =>
       (!assignee || t.assignee_id === assignee) &&
-      (!from || t.created_at.slice(0, 10) >= from) &&
-      (!to || t.created_at.slice(0, 10) <= to),
+      (!from || vnDate(t.created_at) >= from) &&
+      (!to || vnDate(t.created_at) <= to),
   );
 
   return (

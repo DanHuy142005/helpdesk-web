@@ -12,6 +12,7 @@ import { startLocalDatabase } from "../../scripts/database.mjs";
 import { createBackup, restoreBackup } from "../backup.mjs";
 import { runTicketMaintenance } from "../maintenance.mjs";
 import { phoneSchema, optionalPhoneSchema } from "../phone.mjs";
+import { tokenHash as tokenHashOf } from "../security.mjs";
 
 const schema = "test_" + randomBytes(8).toString("hex");
 let db, pool, adminPool, app, fixture, accounts;
@@ -1350,8 +1351,20 @@ test("SMS adapter reports delivery only after gateway acceptance and permits ret
       .expect(200);
     assert.equal(response.body.delivery, "sms");
     assert.equal(payload.phone, account.phone);
-    assert(payload.message.includes("123456"));
     assert.equal(authorization, "Bearer test-gateway-key");
+    // With a gateway the code is random: only the code in this SMS works.
+    const code = payload.message.match(/\b(\d{6})\b/)[1];
+    const stored = (
+      await pool.query("SELECT otp_hash,token_hash FROM password_reset_otps WHERE user_id=$1", [
+        account.id,
+      ])
+    ).rows[0];
+    assert.notEqual(stored.otp_hash, tokenHashOf(response.body.requestId + "123456"));
+    assert.equal(stored.otp_hash, tokenHashOf(response.body.requestId + code));
+    await request(app)
+      .post("/api/auth/password/otp/verify")
+      .send({ requestId: response.body.requestId, otp: code })
+      .expect(200);
   } finally {
     delete process.env.SMS_WEBHOOK_URL;
     delete process.env.SMS_API_KEY;
@@ -1602,4 +1615,74 @@ test("Encrypted backup restores all records and attachments into an empty schema
     await restored.end();
     await adminPool.query(`DROP SCHEMA ${restoreSchema} CASCADE`);
   }
+});
+
+test("Production without an SMS gateway refuses phone recovery instead of using a fixed code", async () => {
+  const account = await passwordAccount();
+  await pool.query("DELETE FROM password_reset_otps WHERE user_id=$1", [account.id]);
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  try {
+    const response = await request(app)
+      .post("/api/auth/password/otp/request")
+      .send({ phone: account.phone })
+      .expect(503);
+    assert.match(response.body.error, /Admin/);
+    // Unknown numbers get the same answer, so nothing reveals which numbers have accounts.
+    await request(app)
+      .post("/api/auth/password/otp/request")
+      .send({ phone: "0987000111" })
+      .expect(503);
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
+  assert.equal(
+    (await pool.query("SELECT 1 FROM password_reset_otps WHERE user_id=$1", [account.id])).rows
+      .length,
+    0,
+  );
+});
+test("Report date filter uses the Vietnamese calendar day", async () => {
+  const ticket = await create();
+  // 02:00 on 10 December in Vietnam is still 9 December in UTC.
+  await pool.query("UPDATE tickets SET created_at='2026-12-09T19:00:00Z' WHERE id=$1", [ticket.id]);
+  const ids = async (day) =>
+    (
+      await accounts.admin.agent.get("/api/reports").query({ from: day, to: day }).expect(200)
+    ).body.tickets.map((t) => t.id);
+  assert((await ids("2026-12-10")).includes(ticket.id));
+  assert(!(await ids("2026-12-09")).includes(ticket.id));
+});
+test("A long Vietnamese document is accepted and an oversized body gets a Vietnamese error", async () => {
+  const content = "Hướng dẫn xử lý sự cố mạng nội bộ. ".repeat(2000).slice(0, 69999) + ".";
+  const saved = await call(accounts.admin, "post", "/documents", {
+    title: "Tài liệu rất dài",
+    category: "Hướng dẫn",
+    content,
+    published: false,
+    visibility: "internal",
+  }).expect(201);
+  assert.equal(
+    (await pool.query("SELECT content FROM documents WHERE id=$1", [saved.body.id])).rows[0].content
+      .length,
+    70000,
+  );
+  const tooLarge = await call(accounts.admin, "post", "/departments", {
+    name: "x".repeat(200000),
+  }).expect(413);
+  assert.equal(tooLarge.body.error, "Nội dung gửi lên quá lớn.");
+});
+test("Failed logins lock only that visitor and email, behind a trusted proxy", async () => {
+  const attempt = (ip, email) =>
+    request(app)
+      .post("/api/auth/login")
+      .set("X-Forwarded-For", ip)
+      .send({ email, password: "wrong-password" });
+  for (let i = 0; i < 30; i++)
+    await attempt("203.0.113.7", "khong-ton-tai@nexdesk.local").expect(401);
+  await attempt("203.0.113.7", "khong-ton-tai@nexdesk.local").expect(429);
+  // Another email from the same visitor and the same email from another visitor still work.
+  await attempt("203.0.113.7", "khac@nexdesk.local").expect(401);
+  await attempt("203.0.113.8", "khong-ton-tai@nexdesk.local").expect(401);
 });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { upload, validateAttachments, saveAttachments } from "./attachments.mjs";
 import { nextUpdatedAt, transaction } from "./db.mjs";
+import { vnDate } from "./time.mjs";
 import { optionalPhoneSchema } from "./phone.mjs";
 import {
   assert,
@@ -449,12 +450,7 @@ export function resourceRouter(pool) {
           ).rows[0].count,
         );
         assert(used < software.seats, 409, "Đã dùng hết license.");
-        assert(
-          !software.expires ||
-            new Date(software.expires).getTime() >= new Date().setHours(0, 0, 0, 0),
-          409,
-          "License đã hết hạn.",
-        );
+        assert(!software.expires || software.expires >= vnDate(), 409, "License đã hết hạn.");
         const asset = (
           await client.query("SELECT id FROM assets WHERE id=$1 AND status <> 'Thanh lý'", [
             input.assetId,

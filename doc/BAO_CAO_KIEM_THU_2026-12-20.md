@@ -24,7 +24,7 @@ System test **test được** trên localhost. Phần chưa test được và l�
 
 ## 2. Lỗi của app
 
-Chưa sửa lỗi nào trong bảng này. Tất cả đã tái hiện được.
+Tất cả đã tái hiện được. **Cập nhật 25/12/2026:** đã sửa cả 15 lỗi; mục 1–9 trên nhánh `fix/muc-1-9`, mục 10–15 trong PR #3 và #4. Mục 1–9 đều có test tự động, trừ mục 3 và 7 là giao diện, cần kiểm tra tay.
 
 | # | Mức | Lỗi | Vị trí | Cách sửa |
 | --- | --- | --- | --- | --- |
@@ -130,7 +130,7 @@ lỗi đã biết. Tổng hiện tại: 36 đạt + 2 đánh dấu lỗi.
 - 36\. *Đánh dấu lỗi số 4:* lọc ngày phải theo ngày Việt Nam.
 - 37\. *Đánh dấu lỗi số 8:* biểu đồ SLA không cộng nhầm năm trước.
 
-Test 36 và 37 dùng `it.fails`: khi sửa xong lỗi, chúng báo đỏ để nhắc đổi thành `it`.
+Test 36 và 37 từng dùng `it.fails` để đánh dấu lỗi 4 và 8; hai lỗi đã sửa nên nay là test thường.
 
 Nên viết tiếp, theo thứ tự:
 

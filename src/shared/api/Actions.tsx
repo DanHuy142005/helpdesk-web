@@ -302,7 +302,11 @@ function EntityForm({
       {
         key: "department_id",
         label: "Phòng ban",
-        options: w.departments.map((d) => ({ value: d.id, label: d.name })),
+        // An empty choice keeps "no department" when only other fields are edited.
+        options: [
+          { value: "", label: "Chưa có phòng ban" },
+          ...w.departments.map((d) => ({ value: d.id, label: d.name })),
+        ],
       },
       { key: "position", label: "Chức vụ" },
       {

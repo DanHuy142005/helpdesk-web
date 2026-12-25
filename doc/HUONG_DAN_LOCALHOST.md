@@ -43,7 +43,9 @@ Tab mở từ một tab đã đăng nhập vẫn xác minh tài khoản riêng t
 thoại đã liên kết → **Yêu cầu mã OTP** → nhập OTP → **Xác minh OTP** → nhập mật
 khẩu mới và nhập lại → **Lưu mật khẩu mới**. Mật khẩu tối thiểu **7 ký tự**,
 khác mật khẩu cũ; hai lần nhập phải khớp. Không cần nhập lại mật khẩu cũ.
-Mã OTP tạm thời cố định **123456** theo yêu cầu. Mã và phiên đặt lại đều có
+Trên máy cá nhân, khi chưa cấu hình SMS, mã OTP luôn là **123456** để tiện kiểm thử.
+Trên máy chủ thật (`NODE_ENV=production`) mã là số ngẫu nhiên và chỉ gửi qua SMS;
+chưa cấu hình SMS thì chức năng này báo người dùng liên hệ Admin đặt lại mật khẩu. Mã và phiên đặt lại đều có
 hiệu lực 5 phút, chỉ dùng một lần; tối đa 5 lần nhập sai cho mỗi mã. Yêu cầu
 mã mới cách nhau ít nhất 60 giây. Đổi mật khẩu thu hồi mọi phiên của tài khoản.
 
@@ -55,8 +57,8 @@ Form nhận số có khoảng trắng/gạch ngang và chuẩn hóa +84 (0) về
 Nếu không lưu được, xem khung lỗi ngay trong form: khung này ghi rõ tên ô
 bị sai; số điện thoại trùng được thông báo riêng. Ví dụ số hợp lệ: `0901234567`.
 
-**SMS:** khi chưa cấu hình dịch vụ, hệ thống chỉ xác minh OTP cố định, không
-gửi SMS thật. Có thể cấu hình `SMS_WEBHOOK_URL` và `SMS_API_KEY` ở máy chủ.
+**SMS:** khi chưa cấu hình dịch vụ, máy cá nhân dùng OTP cố định 123456 và máy chủ
+thật tắt chức năng quên mật khẩu. Có thể cấu hình `SMS_WEBHOOK_URL` và `SMS_API_KEY` ở máy chủ.
 Gateway nhận POST JSON `{phone,message}` và trả HTTP 2xx khi đã tiếp nhận.
 Chỉ khi gateway tiếp nhận thành công, giao diện mới thông báo gửi mã. Không
 đưa khóa SMS vào frontend hoặc Git. Đây là adapter để tích hợp nhà cung cấp;

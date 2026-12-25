@@ -9,7 +9,13 @@ export const nextUpdatedAt = "GREATEST(clock_timestamp(), updated_at + interval 
 export function createPool(connectionString = process.env.DATABASE_URL) {
   if (!connectionString)
     throw new Error("Chưa cấu hình DATABASE_URL. Chạy npm run db:local hoặc cấu hình .env.");
-  return new pg.Pool({ connectionString, max: 12, connectionTimeoutMillis: 5000 });
+  const pool = new pg.Pool({ connectionString, max: 12, connectionTimeoutMillis: 5000 });
+  // The database may drop an idle connection (maintenance, network loss). Without this
+  // listener Node treats it as an unhandled error and stops the whole API.
+  pool.on("error", (error) => {
+    console.error("PostgreSQL closed an idle connection:", error.code || error.message);
+  });
+  return pool;
 }
 
 export async function transaction(pool, operation) {

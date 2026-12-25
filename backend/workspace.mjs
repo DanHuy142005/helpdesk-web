@@ -1,5 +1,6 @@
 import { ticketScope, publicUser } from "./security.mjs";
 import { ticketSelect } from "./tickets.mjs";
+import { APP_TIME_ZONE } from "./time.mjs";
 
 export async function workspace(pool, user, range = {}) {
   const scope = ticketScope(user);
@@ -7,11 +8,11 @@ export async function workspace(pool, user, range = {}) {
   let filter = scope.sql;
   if (range.from) {
     values.push(range.from);
-    filter += ` AND t.created_at >= $${values.length}::date`;
+    filter += ` AND t.created_at >= ($${values.length}::date::timestamp AT TIME ZONE '${APP_TIME_ZONE}')`;
   }
   if (range.to) {
     values.push(range.to);
-    filter += ` AND t.created_at < $${values.length}::date + interval '1 day'`;
+    filter += ` AND t.created_at < (($${values.length}::date + 1)::timestamp AT TIME ZONE '${APP_TIME_ZONE}')`;
   }
   const [tickets, users, departments, assets, software, documents, notifications, audits, events] =
     await Promise.all([

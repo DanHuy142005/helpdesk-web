@@ -125,3 +125,57 @@ test("transaction commits on success, rolls back on failure and always releases"
   assert.deepEqual(failed.log, ["BEGIN", "ROLLBACK", "release"]);
   assert.equal(failed.result.message, "boom");
 });
+
+test("database: an idle connection error is logged and does not stop the API", async () => {
+  const { createPool } = await import("../db.mjs");
+  const pool = createPool("postgres://user:secret@127.0.0.1:1/none");
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => logged.push(args.join(" "));
+  try {
+    // Without a listener, EventEmitter throws on "error" and Node exits.
+    pool.emit("error", Object.assign(new Error("terminated"), { code: "57P01" }));
+  } finally {
+    console.error = original;
+    await pool.end();
+  }
+  assert.match(logged.join("\n"), /57P01/);
+});
+
+test("API: a database outage answers 503 and is logged, not 400", async () => {
+  const { default: request } = await import("supertest");
+  const { createApp } = await import("../app.mjs");
+  const down = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), {
+    code: "ECONNREFUSED",
+  });
+  const app = createApp({ query: async () => Promise.reject(down) });
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => logged.push(args.join(" "));
+  try {
+    const health = await request(app).get("/api/health").expect(503);
+    assert.match(health.body.error, /cơ sở dữ liệu/);
+    const timeout = new Error("timeout exceeded when trying to connect");
+    const slow = createApp({ query: async () => Promise.reject(timeout) });
+    await request(slow).get("/api/health").expect(503);
+    const bug = createApp({ query: async () => Promise.reject(new TypeError("x is undefined")) });
+    await request(bug).get("/api/health").expect(500);
+  } finally {
+    console.error = original;
+  }
+  assert.match(logged.join("\n"), /\/api\/health.*ECONNREFUSED/);
+});
+
+test("trustProxy: private hops by default, configurable, can be switched off", async () => {
+  const { trustProxy } = await import("../app.mjs");
+  assert.equal(trustProxy(), "loopback, linklocal, uniquelocal");
+  assert.equal(trustProxy("false"), false);
+  assert.equal(trustProxy("1"), 1);
+  assert.equal(trustProxy("10.0.0.5"), "10.0.0.5");
+});
+
+test("vnDate: calendar day follows Vietnam, not UTC", async () => {
+  const { vnDate } = await import("../time.mjs");
+  assert.equal(vnDate("2026-12-09T19:00:00Z"), "2026-12-10");
+  assert.equal(vnDate("2026-12-09T16:59:59Z"), "2026-12-09");
+});
