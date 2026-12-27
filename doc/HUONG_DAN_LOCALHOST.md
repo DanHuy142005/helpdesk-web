@@ -58,7 +58,13 @@ Nếu không lưu được, xem khung lỗi ngay trong form: khung này ghi rõ 
 bị sai; số điện thoại trùng được thông báo riêng. Ví dụ số hợp lệ: `0901234567`.
 
 **SMS:** khi chưa cấu hình dịch vụ, máy cá nhân dùng OTP cố định 123456 và máy chủ
-thật tắt chức năng quên mật khẩu. Có thể cấu hình `SMS_WEBHOOK_URL` và `SMS_API_KEY` ở máy chủ.
+thật tắt chức năng quên mật khẩu.
+
+**Hộp thư ảo (dùng khi demo, chưa có SMS):** đặt `VIRTUAL_MAILBOX=on` ở máy chủ.
+Khi đó mã OTP là số ngẫu nhiên và được gửi vào hộp thư ảo tại địa chỉ `/hop-thu-ao`:
+nhập email của tài khoản để xem mã. Thư được lưu trong bảng `virtual_mails` của database
+(tự tạo trên Supabase khi máy chủ khởi động) và tự xóa sau 1 ngày. Ai biết email của
+tài khoản cũng xem được mã, nên chỉ bật khi demo rồi tắt đi. Có thể cấu hình `SMS_WEBHOOK_URL` và `SMS_API_KEY` ở máy chủ.
 Gateway nhận POST JSON `{phone,message}` và trả HTTP 2xx khi đã tiếp nhận.
 Chỉ khi gateway tiếp nhận thành công, giao diện mới thông báo gửi mã. Không
 đưa khóa SMS vào frontend hoặc Git. Đây là adapter để tích hợp nhà cung cấp;

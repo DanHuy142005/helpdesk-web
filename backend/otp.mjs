@@ -4,15 +4,23 @@ import { rateLimit } from "express-rate-limit";
 import { transaction } from "./db.mjs";
 import { assert, newToken, tokenHash } from "./security.mjs";
 import { phoneSchema, maskPhone } from "./phone.mjs";
+import { deliverVirtualMail, mailboxEnabled } from "./mailbox.mjs";
 
-// On a local machine without an SMS gateway the code is always 123456 so the team can test.
+// How the code reaches the user, in order of preference:
+// - "sms": a configured SMS gateway; the code is random.
+// - "mailbox": the virtual mailbox (VIRTUAL_MAILBOX=on); the code is random.
+// - "fixed": a local machine with neither; the code is always 123456 so the team can test.
 // In production a fixed code would let anyone who knows a phone number take over the
-// account: there the code is random and is only ever sent by SMS. Without a gateway,
-// recovery is switched off and the Admin resets the password instead.
+// account, so there, with neither channel, recovery is off and the Admin resets passwords.
 const localCode = "123456";
 const production = () => process.env.NODE_ENV === "production";
-const newCode = () =>
-  process.env.SMS_WEBHOOK_URL ? String(randomInt(0, 1000000)).padStart(6, "0") : localCode;
+function deliveryMode() {
+  if (process.env.SMS_WEBHOOK_URL) return "sms";
+  if (mailboxEnabled()) return "mailbox";
+  return production() ? null : "fixed";
+}
+const newCode = (mode) =>
+  mode === "fixed" ? localCode : String(randomInt(0, 1000000)).padStart(6, "0");
 async function sendCode(phone, code) {
   if (!process.env.SMS_WEBHOOK_URL) return false;
   const response = await fetch(process.env.SMS_WEBHOOK_URL, {
@@ -40,17 +48,19 @@ export function mountOtpRoutes(app, pool) {
   });
   app.post("/api/auth/password/otp/request", limit, async (req, res) => {
     const { phone } = z.object({ phone: phoneSchema }).strict().parse(req.body);
+    const mode = deliveryMode();
     assert(
-      process.env.SMS_WEBHOOK_URL || !production(),
+      mode,
       503,
-      "Hệ thống chưa gửi được mã OTP qua SMS. Vui lòng liên hệ Admin để đặt lại mật khẩu.",
+      "Chức năng quên mật khẩu đang tắt. Vui lòng liên hệ Admin để đặt lại mật khẩu.",
     );
     const requestId = newToken(),
-      code = newCode();
+      code = newCode(mode);
     const user = (
-      await pool.query("SELECT id,phone,password_hash FROM users WHERE phone=$1 AND active", [
-        phone,
-      ])
+      await pool.query(
+        "SELECT id,phone,password_hash,email,name FROM users WHERE phone=$1 AND active",
+        [phone],
+      )
     ).rows[0];
     if (user) {
       const issued = await transaction(pool, async (client) => {
@@ -84,6 +94,12 @@ export function mountOtpRoutes(app, pool) {
             tokenHash(current.password_hash),
           ],
         );
+        if (mode === "mailbox")
+          await deliverVirtualMail(client, {
+            recipient: user.email,
+            subject: "Mã xác minh đặt lại mật khẩu NexDesk",
+            body: `Xin chào ${user.name},\n\nMã xác minh đặt lại mật khẩu của bạn là: ${code}\n\nMã có hiệu lực trong 5 phút và chỉ dùng được một lần. Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua thư này.`,
+          });
         return true;
       });
       if (issued) {
@@ -101,7 +117,7 @@ export function mountOtpRoutes(app, pool) {
       requestId,
       phone: maskPhone(phone),
       expiresIn: 300,
-      delivery: process.env.SMS_WEBHOOK_URL ? "sms" : "fixed",
+      delivery: mode,
     });
   });
   app.post("/api/auth/password/otp/verify", limit, async (req, res) => {
@@ -150,9 +166,11 @@ export function mountOtpRoutes(app, pool) {
         "INSERT INTO password_reset_challenges(token_hash,user_id,password_fingerprint,phone,expires_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes')",
         [tokenHash(challenge), user.id, tokenHash(user.password_hash), user.phone],
       );
-      return challenge;
+      return { challenge, email: user.email };
     });
     assert(result, 400, "Mã OTP không đúng hoặc đã hết hiệu lực. Vui lòng yêu cầu mã mới khi cần.");
-    res.json({ challenge: result, expiresIn: 300 });
+    // The OTP proves the visitor owns the account, so name it: this avoids resetting one
+    // account and then signing in to another.
+    res.json({ challenge: result.challenge, email: result.email, expiresIn: 300 });
   });
 }

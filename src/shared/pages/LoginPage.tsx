@@ -8,6 +8,7 @@ import {
   Headset,
   KeyRound,
   LockKeyhole,
+  Mail,
   MessageCircle,
   ShieldCheck,
   Sparkles,
@@ -33,7 +34,8 @@ export function LoginForm() {
   const [phone, setPhone] = useState(""),
     [requestId, setRequestId] = useState("");
   const [maskedPhone, setMaskedPhone] = useState(""),
-    [delivery, setDelivery] = useState("");
+    [delivery, setDelivery] = useState(""),
+    [accountEmail, setAccountEmail] = useState("");
   const [resendAt, setResendAt] = useState(0),
     [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -80,14 +82,18 @@ export function LoginForm() {
       } else if (mode === "phone") {
         await requestCode();
       } else if (mode === "verify") {
-        const result = await api<{ challenge: string }>("/auth/password/otp/verify", {
-          method: "POST",
-          body: JSON.stringify({
-            requestId,
-            otp: form.get("otp"),
-          }),
-        });
+        const result = await api<{ challenge: string; email: string }>(
+          "/auth/password/otp/verify",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              requestId,
+              otp: form.get("otp"),
+            }),
+          },
+        );
         setChallenge(result.challenge);
+        setAccountEmail(result.email);
         setMode("reset");
       } else if (mode === "reset") {
         const password = String(form.get("password")),
@@ -192,7 +198,19 @@ export function LoginForm() {
               <p className="text-sm leading-6 text-muted-foreground">
                 Đăng nhập lại bằng mật khẩu mới để tiếp tục công việc.
               </p>
-              <Button variant="brand" className="h-12 w-full" onClick={() => changeMode("login")}>
+              {accountEmail && (
+                <p className="rounded-xl bg-surface px-4 py-3 text-sm">
+                  Tài khoản: <strong className="break-all">{accountEmail}</strong>
+                </p>
+              )}
+              <Button
+                variant="brand"
+                className="h-12 w-full"
+                onClick={() => {
+                  if (accountEmail) setEmail(accountEmail);
+                  changeMode("login");
+                }}
+              >
                 Về đăng nhập <ArrowRight />
               </Button>
             </div>
@@ -219,11 +237,15 @@ export function LoginForm() {
                   : mode === "phone"
                     ? "Nhập số điện thoại đã liên kết với tài khoản của bạn."
                     : mode === "verify"
-                      ? (delivery === "sms"
-                          ? "Nếu số điện thoại đã được liên kết, mã OTP đã được gửi đến "
-                          : "Nhập mã OTP cho số điện thoại ") +
-                        maskedPhone +
-                        ". Mã có hiệu lực trong 5 phút."
+                      ? delivery === "mailbox"
+                        ? "Nếu số điện thoại " +
+                          maskedPhone +
+                          " đã được liên kết, mã OTP đã được gửi vào hộp thư ảo của email tài khoản. Mã có hiệu lực trong 5 phút."
+                        : (delivery === "sms"
+                            ? "Nếu số điện thoại đã được liên kết, mã OTP đã được gửi đến "
+                            : "Nhập mã OTP cho số điện thoại ") +
+                          maskedPhone +
+                          ". Mã có hiệu lực trong 5 phút."
                       : "Tạo mật khẩu mới gồm ít nhất 7 ký tự."}
               </p>
               {recovering && (
@@ -319,6 +341,16 @@ export function LoginForm() {
                       Nhập số đã liên kết, dạng 0901234567 hoặc +84901234567.
                     </p>
                   </div>
+                )}
+                {mode === "verify" && delivery === "mailbox" && (
+                  <a
+                    href="/hop-thu-ao"
+                    target="_blank"
+                    rel="noopener"
+                    className="flex items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary-soft px-4 py-3 text-sm font-semibold text-primary hover:underline"
+                  >
+                    <Mail className="size-4" /> Mở hộp thư ảo để lấy mã
+                  </a>
                 )}
                 {mode === "verify" && (
                   <div className="space-y-3">
