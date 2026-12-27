@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { transaction } from "./db.mjs";
 import { mountOtpRoutes } from "./otp.mjs";
+import { mountMailboxRoutes } from "./mailbox.mjs";
 import {
   assert,
   audit,
@@ -120,6 +121,7 @@ export function mountAuthentication(app, pool) {
   );
 
   mountOtpRoutes(app, pool);
+  mountMailboxRoutes(app, pool);
   app.post(
     "/api/auth/password/reset",
     limiter(20, "Đặt lại mật khẩu quá nhiều lần. Thử lại sau 15 phút."),

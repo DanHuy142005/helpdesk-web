@@ -640,7 +640,7 @@ test("Migration upgrades old conversations without losing internal notes and is 
         .access_level,
       "draft_public",
     );
-    assert.equal((await legacy.query("SELECT * FROM schema_versions")).rows.length, 8);
+    assert.equal((await legacy.query("SELECT * FROM schema_versions")).rows.length, 9);
   } finally {
     await legacy.end();
     await adminPool.query(`DROP SCHEMA ${legacySchema} CASCADE`);
@@ -1685,4 +1685,61 @@ test("Failed logins lock only that visitor and email, behind a trusted proxy", a
   // Another email from the same visitor and the same email from another visitor still work.
   await attempt("203.0.113.7", "khac@nexdesk.local").expect(401);
   await attempt("203.0.113.8", "khong-ton-tai@nexdesk.local").expect(401);
+});
+test("Virtual mailbox delivers a random OTP only when switched on, and verify names the account", async () => {
+  const account = await passwordAccount();
+  await pool.query("DELETE FROM password_reset_otps WHERE user_id=$1", [account.id]);
+  const email = (await pool.query("SELECT email FROM users WHERE id=$1", [account.id])).rows[0]
+    .email;
+  await request(app).get("/api/mailbox").query({ address: email }).expect(404);
+  assert.equal((await request(app).get("/api/mailbox/status").expect(200)).body.enabled, false);
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  process.env.VIRTUAL_MAILBOX = "on";
+  try {
+    const requested = await request(app)
+      .post("/api/auth/password/otp/request")
+      .set("X-Forwarded-For", "198.51.100.20")
+      .send({ phone: account.phone })
+      .expect(200);
+    assert.equal(requested.body.delivery, "mailbox");
+    const inbox = await request(app)
+      .get("/api/mailbox")
+      .query({ address: email.toUpperCase() })
+      .expect(200);
+    assert.equal(inbox.body.mails.length, 1);
+    const code = inbox.body.mails[0].body.match(/\b(\d{6})\b/)[1];
+    const stored = (
+      await pool.query("SELECT otp_hash FROM password_reset_otps WHERE user_id=$1", [account.id])
+    ).rows[0];
+    assert.equal(stored.otp_hash, tokenHashOf(requested.body.requestId + code));
+    // Another address sees nothing.
+    assert.equal(
+      (await request(app).get("/api/mailbox").query({ address: "khac@nexdesk.local" }).expect(200))
+        .body.mails.length,
+      0,
+    );
+    const verified = await request(app)
+      .post("/api/auth/password/otp/verify")
+      .set("X-Forwarded-For", "198.51.100.20")
+      .send({ requestId: requested.body.requestId, otp: code })
+      .expect(200);
+    assert.equal(verified.body.email, email);
+    await request(app)
+      .post("/api/auth/password/reset")
+      .send({
+        challenge: verified.body.challenge,
+        password: "MatKhauMoi#2026",
+        confirmPassword: "MatKhauMoi#2026",
+      })
+      .expect(200);
+    await request(app)
+      .post("/api/auth/login")
+      .send({ email, password: "MatKhauMoi#2026" })
+      .expect(200);
+  } finally {
+    delete process.env.VIRTUAL_MAILBOX;
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
 });

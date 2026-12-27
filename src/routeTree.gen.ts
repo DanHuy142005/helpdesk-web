@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as EndUserRouteImport } from './routes/end-user'
 import { Route as HelpdeskRouteImport } from './routes/helpdesk'
+import { Route as HopThuAoRouteImport } from './routes/hop-thu-ao'
 import { Route as TechnicianRouteImport } from './routes/technician'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAssetsRouteImport } from './routes/admin.assets'
@@ -58,6 +59,11 @@ const EndUserRoute = EndUserRouteImport.update({
 const HelpdeskRoute = HelpdeskRouteImport.update({
   id: '/helpdesk',
   path: '/helpdesk',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HopThuAoRoute = HopThuAoRouteImport.update({
+  id: '/hop-thu-ao',
+  path: '/hop-thu-ao',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TechnicianRoute = TechnicianRouteImport.update({
@@ -196,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteWithChildren
   '/end-user': typeof EndUserRouteWithChildren
   '/helpdesk': typeof HelpdeskRouteWithChildren
+  '/hop-thu-ao': typeof HopThuAoRoute
   '/technician': typeof TechnicianRouteWithChildren
   '/admin/assets': typeof AdminAssetsRoute
   '/admin/departments': typeof AdminDepartmentsRoute
@@ -225,6 +232,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/hop-thu-ao': typeof HopThuAoRoute
   '/admin/assets': typeof AdminAssetsRoute
   '/admin/departments': typeof AdminDepartmentsRoute
   '/admin/documents': typeof AdminDocumentsRoute
@@ -257,6 +265,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRouteWithChildren
   '/end-user': typeof EndUserRouteWithChildren
   '/helpdesk': typeof HelpdeskRouteWithChildren
+  '/hop-thu-ao': typeof HopThuAoRoute
   '/technician': typeof TechnicianRouteWithChildren
   '/admin/assets': typeof AdminAssetsRoute
   '/admin/departments': typeof AdminDepartmentsRoute
@@ -291,6 +300,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/end-user'
     | '/helpdesk'
+    | '/hop-thu-ao'
     | '/technician'
     | '/admin/assets'
     | '/admin/departments'
@@ -320,6 +330,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/hop-thu-ao'
     | '/admin/assets'
     | '/admin/departments'
     | '/admin/documents'
@@ -351,6 +362,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/end-user'
     | '/helpdesk'
+    | '/hop-thu-ao'
     | '/technician'
     | '/admin/assets'
     | '/admin/departments'
@@ -384,6 +396,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRouteWithChildren
   EndUserRoute: typeof EndUserRouteWithChildren
   HelpdeskRoute: typeof HelpdeskRouteWithChildren
+  HopThuAoRoute: typeof HopThuAoRoute
   TechnicianRoute: typeof TechnicianRouteWithChildren
 }
 
@@ -415,6 +428,13 @@ declare module '@tanstack/react-router' {
       path: '/helpdesk'
       fullPath: '/helpdesk'
       preLoaderRoute: typeof HelpdeskRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hop-thu-ao': {
+      id: '/hop-thu-ao'
+      path: '/hop-thu-ao'
+      fullPath: '/hop-thu-ao'
+      preLoaderRoute: typeof HopThuAoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/technician': {
@@ -694,6 +714,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRouteWithChildren,
   EndUserRoute: EndUserRouteWithChildren,
   HelpdeskRoute: HelpdeskRouteWithChildren,
+  HopThuAoRoute: HopThuAoRoute,
   TechnicianRoute: TechnicianRouteWithChildren,
 }
 export const routeTree = rootRouteImport
