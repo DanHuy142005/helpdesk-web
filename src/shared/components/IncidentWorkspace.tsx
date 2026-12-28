@@ -8,7 +8,7 @@ import { PriorityBadge, StatusBadge } from "./StatusBadge";
 import { TicketConversation } from "./TicketConversation";
 import { AttachmentGallery, TicketAttachmentUpload } from "./Attachments";
 import { TicketHistory } from "./TicketHistory";
-import { ResolveTicketButton, ReturnToHelpdesk, WaitTicketButton } from "./TicketOutcomes";
+import { ResolveTicketButton, WaitTicketButton } from "./TicketOutcomes";
 
 import { SlaWarning, AutoCloseNotice } from "./TicketSla";
 
@@ -99,7 +99,6 @@ export function IncidentWorkspace() {
                   <TicketAttachmentUpload ticketId={ticket.id} />
                 </div>
               </SectionCard>
-              {workspace?.user.role === "technician" && <ReturnToHelpdesk ticket={ticket} />}
               <SectionCard>
                 <TicketHistory events={ticket.events} />
               </SectionCard>

@@ -82,22 +82,28 @@ const columns: Column<QueueTicket>[] = [
 ];
 
 export function HelpdeskQueuePage() {
-  const { queue, stats } = usePortalData();
+  const { queue, workspace } = usePortalData();
   const actions = useActions();
-  const [tab, setTab] = useState("active");
+  const [tab, setTab] = useState("triage");
+  const triage = queue.filter((t) => t.status === "Mới" && !t.assignee_id && !t.group_id);
+  const mine = queue.filter(
+    (t) => t.assignee_id === workspace.user.id && !["Đã giải quyết", "Đã đóng"].includes(t.status),
+  );
   const rows =
-    tab === "active"
-      ? queue.filter((t) => !["Đã giải quyết", "Đã đóng"].includes(t.status))
-      : tab === "risk"
-        ? queue.filter((t) => t.slaRisk)
-        : queue;
+    tab === "triage"
+      ? triage
+      : tab === "mine"
+        ? mine
+        : tab === "risk"
+          ? queue.filter((t) => t.slaRisk)
+          : queue;
 
   return (
     <div>
       <PageHeader
         eyebrow="Công việc"
-        title="Ticket được giao"
-        description="Nhấn vào Ticket để xem thông tin và phân loại. Trò chuyện với End User tại Xử lý sự cố."
+        title="Phân loại & Ticket của tôi"
+        description="Mở Ticket mới để phân loại: tự xử lý luôn, gán cho nhóm Mạng / Phần cứng / Phần mềm, hoặc từ chối nếu trùng, sai. Ticket bạn tự nhận nằm ở tab Của tôi."
       />
       <SectionCard>
         <DataTable
@@ -118,11 +124,8 @@ export function HelpdeskQueuePage() {
               value={tab}
               onChange={setTab}
               tabs={[
-                {
-                  value: "active",
-                  label: "Đang mở",
-                  count: stats.active,
-                },
+                { value: "triage", label: "Chờ phân loại", count: triage.length },
+                { value: "mine", label: "Của tôi", count: mine.length },
                 {
                   value: "risk",
                   label: "Sắp quá hạn",

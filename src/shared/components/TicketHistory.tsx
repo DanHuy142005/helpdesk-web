@@ -14,9 +14,12 @@ export function TicketHistory({
         {events.map((event) => (
           <li key={event.id} className="text-sm">
             <b>
-              {event.action === "return-to-helpdesk" && event.assignee
-                ? "Đã chuyển cho Helpdesk"
-                : event.to_status}
+              {{
+                route: "Đã gán nhóm",
+                take: "Helpdesk tự xử lý",
+                reject: "Đã từ chối",
+                "return-to-helpdesk": "Trả về Helpdesk",
+              }[event.action] || event.to_status}
             </b>
             <time dateTime={event.created_at} className="ml-2 text-xs text-muted-foreground">
               {new Date(event.created_at).toLocaleString("vi-VN")}

@@ -21,8 +21,25 @@ const columns = {
   phone: "Số điện thoại",
   role: "Vai trò",
   department_id: "Mã phòng ban",
+  group_id: "Nhóm chuyên môn",
   position: "Chức vụ",
   password: "Mật khẩu",
+};
+
+// The sheet names a group by its Vietnamese name; the API stores its id.
+const groupIds: Record<string, string> = {
+  mạng: "mang",
+  mang: "mang",
+  "phần cứng": "phan-cung",
+  "phan cung": "phan-cung",
+  "phan-cung": "phan-cung",
+  "phần mềm": "phan-mem",
+  "phan mem": "phan-mem",
+  "phan-mem": "phan-mem",
+};
+const groupId = (value: string) => {
+  const key = value.trim().toLowerCase();
+  return key ? groupIds[key] || key : null;
 };
 
 async function readEmployees(file: File) {
@@ -76,6 +93,7 @@ async function readEmployees(file: File) {
               .toLowerCase()
               .replace(/^end user$/, "end-user") || "end-user",
           department_id: value("department_id") || null,
+          group_id: groupId(value("group_id")),
           position: value("position"),
           password: value("password"),
           active: true,
@@ -124,7 +142,8 @@ export function EmployeeImport() {
         <div className="space-y-2 text-sm text-muted-foreground">
           <p>
             Dùng mã phòng ban có sẵn. Vai trò để trống sẽ mặc định là End User. Các vai trò hợp lệ
-            gồm Admin, Helpdesk, Technician và End User.
+            gồm Admin, Helpdesk, Supervisor, Technician và End User. Technician và Supervisor cần
+            cột Nhóm chuyên môn: Mạng, Phần cứng hoặc Phần mềm.
           </p>
           <Button variant="link" className="h-auto px-0" asChild>
             <a href="/mau-nhap-nhan-vien.xlsx" download>

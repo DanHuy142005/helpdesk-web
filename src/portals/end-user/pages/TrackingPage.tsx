@@ -14,6 +14,7 @@ import {
   AutoCloseNotice,
   api,
   cn,
+  waitingLabel,
   isFinalTicketStatus,
   useActions,
   usePortalData,
@@ -40,7 +41,7 @@ export function EndUserTrackingPage() {
         ? 3
         : ticket.assignee_id
           ? 2
-          : ticket.queue_role
+          : ticket.classified_by || ticket.group_id
             ? 1
             : 0;
   return (
@@ -84,9 +85,9 @@ export function EndUserTrackingPage() {
                       <StatusBadge status={ticket.status} />
                       <PriorityBadge priority={ticket.priority} />
                       <span className="text-xs text-muted-foreground">
-                        {ticket.status === "Đã thu hồi"
+                        {ticket.status === "Đã thu hồi" || ticket.status === "Đã từ chối"
                           ? "Yêu cầu đã rời hàng đợi phân công"
-                          : ticket.assignee || "Chờ Admin phân công người xử lý"}
+                          : ticket.assignee || waitingLabel(ticket)}
                       </span>
                     </div>
                   </div>
@@ -94,11 +95,11 @@ export function EndUserTrackingPage() {
                     Xem thông tin yêu cầu
                   </Button>
                 </div>
-                {ticket.status !== "Đã thu hồi" && (
+                {!["Đã thu hồi", "Đã từ chối"].includes(ticket.status) && (
                   <ol aria-label="Tiến trình yêu cầu" className="mt-7 grid gap-5 sm:grid-cols-5">
                     {[
                       "Đã gửi yêu cầu",
-                      "Admin phân công",
+                      "Helpdesk phân loại",
                       "Đang xử lý",
                       "Chờ bạn xác nhận",
                       "Hoàn thành",
@@ -143,7 +144,9 @@ export function EndUserTrackingPage() {
               </SectionCard>
               <TicketResultReview ticket={ticket} />
               {ticket.closed_automatically && <AutoCloseNotice ticket={ticket} />}
-              {ticket.status !== "Đã thu hồi" && <TicketConversation ticket={ticket} expanded />}
+              {!["Đã thu hồi", "Đã từ chối"].includes(ticket.status) && (
+                <TicketConversation ticket={ticket} expanded />
+              )}
               {(ticket.attachments.length > 0 || !isFinalTicketStatus(ticket.status)) && (
                 <SectionCard>
                   <AttachmentGallery files={ticket.attachments} />

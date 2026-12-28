@@ -18,6 +18,7 @@ import { EmployeeImport } from "./EmployeeImport";
 const roleTone: Record<Employee["role"], Tone> = {
   Admin: "primary",
   Helpdesk: "info",
+  Supervisor: "success",
   Technician: "cyan",
   "End User": "muted",
 };

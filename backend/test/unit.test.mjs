@@ -56,11 +56,20 @@ test("ticketScope restricts every role except Admin and always uses parameters",
     sql: "t.requester_id = $1",
     values: ["u"],
   });
-  for (const role of ["helpdesk", "technician"])
-    assert.deepEqual(ticketScope({ id: "s", role }, "x", 3), {
-      sql: "x.assignee_id = $3",
-      values: ["s"],
-    });
+  assert.deepEqual(ticketScope({ id: "s", role: "technician" }, "x", 3), {
+    sql: "x.assignee_id = $3",
+    values: ["s"],
+  });
+  assert.deepEqual(ticketScope({ id: "h", role: "helpdesk" }, "x", 2), {
+    sql: "(x.assignee_id = $2 OR (x.status = 'Mới' AND x.assignee_id IS NULL AND x.group_id IS NULL))",
+    values: ["h"],
+  });
+  assert.deepEqual(ticketScope({ id: "v", role: "supervisor", group_id: "mang" }), {
+    sql: "t.group_id = $1",
+    values: ["mang"],
+  });
+  // A supervisor without a group matches no ticket.
+  assert.deepEqual(ticketScope({ id: "v", role: "supervisor" }).values, [""]);
   assert.deepEqual(ticketScope({ id: "a", role: "admin" }), { sql: "TRUE", values: [] });
 });
 

@@ -15,9 +15,13 @@ của dữ liệu hay đường mạng Supabase thật.
 | System test trên Edge | `npm run test:system` | 4/4 bộ đạt: nghiệp vụ, quản trị, SLA/tự đóng, đăng nhập/OTP |
 | Tải, khối lượng, quá tải | `npm run test:load` | Xem mục 6 |
 
+**Chạy lại ngày 27/12/2026** sau khi sửa quy trình quên mật khẩu: `npm run typecheck` đạt; test web (Vitest) 29/29 đạt;
+`npm run test:api` 57/57 đạt (43 test tích hợp + 14 unit test backend). Các số trong bảng trên là của lần đo 20/12.
+
 System test **test được** trên localhost. Phần chưa test được và lý do:
 
-- Gửi SMS OTP thật: chưa có nhà cung cấp SMS.
+- Gửi SMS OTP thật: chưa có nhà cung cấp SMS. Từ 27/12 có **hộp thư ảo** `/hop-thu-ao` (bật bằng `VIRTUAL_MAILBOX=on`)
+  để nhận mã OTP ngẫu nhiên khi demo; luồng này đã có test tự động.
 - Bản Docker: Docker Desktop không chạy lúc kiểm thử.
 - Supabase thật, độ trễ Internet, HTTPS/tên miền: không ghi dữ liệu thử vào database thật.
 - Safari, Firefox, điện thoại thật: mới giả lập màn hình 390 px trên Edge.
@@ -25,10 +29,11 @@ System test **test được** trên localhost. Phần chưa test được và l�
 ## 2. Lỗi của app
 
 Tất cả đã tái hiện được. **Cập nhật 25/12/2026:** đã sửa cả 15 lỗi; mục 1–9 trên nhánh `fix/muc-1-9`, mục 10–15 trong PR #3 và #4. Mục 1–9 đều có test tự động, trừ mục 3 và 7 là giao diện, cần kiểm tra tay.
+**Cập nhật 27/12/2026:** cách sửa mục 11 gây ra lỗi mới (mục 16) khi dùng thử thật; đã sửa lại mục 11 và sửa mục 16 trên nhánh `fix/otp-hop-thu`.
 
 | # | Mức | Lỗi | Vị trí | Cách sửa |
 | --- | --- | --- | --- | --- |
-| 1 | Nghiêm trọng | **Biết số điện thoại là chiếm được tài khoản**: OTP luôn là 123456. Đã thử đặt lại mật khẩu và đăng nhập thành công khi không có quyền gì | `backend/otp.mjs:9` | Sinh OTP ngẫu nhiên, gửi SMS/email thật. Chưa có SMS thì tắt chức năng khi mở web ra Internet |
+| 1 | Nghiêm trọng | **Biết số điện thoại là chiếm được tài khoản**: OTP luôn là 123456. Đã thử đặt lại mật khẩu và đăng nhập thành công khi không có quyền gì | `backend/otp.mjs:9` | Sinh OTP ngẫu nhiên, gửi SMS/email thật. Chưa có SMS thì tắt chức năng khi mở web ra Internet. **Đã sửa:** mã ngẫu nhiên khi có SMS hoặc hộp thư ảo; máy chủ thật không có kênh gửi thì tắt chức năng |
 | 2 | Nghiêm trọng | **Cả API sập** khi database ngắt một kết nối đang rảnh (Supabase bảo trì, mất mạng): tiến trình Node thoát mã 1 | `backend/db.mjs:12` | Thêm `pool.on("error", …)` để ghi log, không để lỗi làm dừng tiến trình |
 | 3 | Cao | **Sửa nhân viên chưa có phòng ban sẽ tự gán họ vào phòng đầu danh sách**, dù chỉ đổi chức vụ | `src/shared/api/Actions.tsx:460` | Thêm lựa chọn “Chưa có phòng ban” và chọn sẵn khi giá trị trống |
 | 4 | Cao | **Lọc ngày và báo cáo lệch múi giờ**: ticket tạo 00:00–06:59 giờ Việt Nam bị tính sang ngày hôm trước | `src/shared/api/data.ts:36,74`, `src/portals/admin/pages/TicketsPage.tsx:31`, `backend/workspace.mjs:10` | Đổi sang ngày theo `Asia/Ho_Chi_Minh` ở cả web và SQL |
@@ -38,11 +43,12 @@ Tất cả đã tái hiện được. **Cập nhật 25/12/2026:** đã sửa c�
 | 8 | Trung bình | Biểu đồ SLA 12 tháng cộng nhầm ticket cùng tháng của **năm trước** | `src/shared/api/data.ts:276` | So sánh cả năm và tháng |
 | 9 | Trung bình | Tài liệu dài bị từ chối bằng tiếng Anh (`request entity too large`), dù giới hạn cho phép 100.000 ký tự; đã thử 70.000 ký tự tiếng Việt | `backend/app.mjs:24` | Tăng giới hạn cho tài liệu và dịch thông báo |
 | 10 | Trung bình | Màn hình dưới 640 px bị ẩn nút **Thông báo** và **Lịch** | `src/shared/layout/Topbar.tsx:61` | Đưa hai nút vào menu di động |
-| 11 | Trung bình | Dò được số điện thoại nào có tài khoản: yêu cầu OTP lần 2 trả 429 nếu có, 200 nếu không | `backend/otp.mjs:64` | Trả cùng một phản hồi |
+| 11 | Trung bình | Dò được số điện thoại nào có tài khoản: yêu cầu OTP lần 2 trả 429 nếu có, 200 nếu không | `backend/otp.mjs:64` | Trả cùng một phản hồi. Cách sửa đầu (25/12) trả 200 cho cả hai nhưng không tạo mã mới, gây ra mục 16. **Sửa lại 27/12:** cả số có và không có tài khoản đều trả 429 với cùng thông báo “Mã vừa được gửi… chờ 60 giây” |
 | 12 | Thấp | License hết hạn **đúng hôm nay** không được tính vào “Sắp hết hạn” | `src/portals/admin/pages/SoftwarePage.tsx:106` | So với đầu ngày hôm nay |
 | 13 | Thấp | Phòng ban chưa có đánh giá lại hiện “0% hài lòng” | `src/shared/api/data.ts:113` | Hiện “Chưa có đánh giá” |
 | 14 | Thấp | Kho hướng dẫn chỉ tìm trong tiêu đề và 130 ký tự đầu | `src/shared/api/data.ts:122` | Tìm trong toàn bộ nội dung |
 | 15 | Thấp | Nút chuyển trang trước/sau không có tên cho trình đọc màn hình; trang 404 bằng tiếng Anh | `src/shared/components/DataTable.tsx:182`, `src/routes/__root.tsx:22` | Thêm `aria-label`, dịch trang 404 |
+| 16 | Cao | **Quên mật khẩu bằng hộp thư ảo không dùng được** (phát hiện 27/12 khi dùng thử): rời trang đăng nhập để mở hộp thư ảo, quay lại thì mất bước nhập OTP, phải yêu cầu mã lại. Yêu cầu lại trong 60 giây thì hệ thống không tạo mã mới nhưng vẫn báo đã gửi, nên nhập mã nào cũng báo “mã đã hết hiệu lực” | `src/shared/pages/LoginPage.tsx`, `backend/otp.mjs:96` | **Đã sửa:** bước nhập OTP được giữ lại 5 phút (bằng thời hạn của mã) khi rời trang rồi quay lại; yêu cầu lại quá sớm thì báo rõ “dùng mã vừa gửi hoặc chờ 60 giây”. Test tự động cho phía server; phía giao diện cần kiểm tra tay |
 
 Cần nhóm quyết định nghiệp vụ, chưa coi là lỗi:
 
@@ -155,7 +161,8 @@ UAT do **người dùng thật** thực hiện, mỗi vai trò ít nhất 2 ngư
 | Hài lòng | Khảo sát 1–5 | Trung bình từ 4 |
 
 **Nghiệm thu khi** không còn lỗi Nghiêm trọng/Cao, từ 95% kịch bản đạt, các lỗi còn lại có hạn sửa và đại
-diện từng vai trò ký xác nhận. Theo tiêu chí này app **chưa nên nghiệm thu** vì còn lỗi 1–6.
+diện từng vai trò ký xác nhận. Theo tiêu chí này app **chưa nên nghiệm thu** vì còn lỗi 1–6. *Cập nhật 27/12:* lỗi 1–6 và 16 đã sửa; cần chạy
+lại UAT trước khi kết luận.
 
 Kịch bản mẫu:
 

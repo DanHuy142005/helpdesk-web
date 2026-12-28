@@ -17,9 +17,13 @@ async function user(role, email) {
     (a) =>
       a.email ===
       (email ||
-        { admin: "admin", helpdesk: "helpdesk", technician: "technician", "end-user": "user" }[
-          role
-        ] + "@nexdesk.local"),
+        {
+          admin: "admin",
+          helpdesk: "helpdesk",
+          supervisor: "supervisor.phanmem",
+          technician: "technician",
+          "end-user": "user",
+        }[role] + "@nexdesk.local"),
   );
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   contexts.push(context);
@@ -38,7 +42,7 @@ async function user(role, email) {
   return page;
 }
 try {
-  for (const role of ["admin", "helpdesk", "technician", "end-user"]) {
+  for (const role of ["admin", "helpdesk", "supervisor", "technician", "end-user"]) {
     const page = await user(role);
     const paths = {
       admin: [
@@ -53,6 +57,7 @@ try {
         "reports",
       ],
       helpdesk: ["", "queue", "resolve", "escalate", "tracking"],
+      supervisor: ["", "queue", "team"],
       technician: ["", "assigned", "in-progress", "results", "devices"],
       "end-user": ["", "new-request", "tickets", "tracking", "feedback", "knowledge"],
     }[role];
@@ -115,6 +120,7 @@ try {
   const requester = await user("end-user"),
     helpdesk = await user("helpdesk"),
     tech = await user("technician"),
+    supervisor = await user("supervisor"),
     admin = await user("admin");
   async function acknowledge(page, title) {
     const notice = page.getByRole("alertdialog", { name: title, exact: true });
@@ -209,27 +215,31 @@ try {
     requester.getByText("Đã cập nhật thông tin đề xuất.", { exact: true }),
   ).toBeVisible();
   await userDetails.getByRole("button", { name: "Close", exact: true }).click();
-  await helpdesk.goto(origin + "/helpdesk/queue");
-  assert.equal(await helpdesk.getByRole("row").filter({ hasText: title }).count(), 0);
-  assert.equal(await helpdesk.getByRole("button", { name: "Nhận", exact: true }).count(), 0);
-  await admin.goto(origin + "/admin/tickets");
-  await admin.getByRole("row").filter({ hasText: title }).click();
-  let adminDetails = admin.getByRole("dialog");
-  await images(adminDetails, 3);
-  await expect(adminDetails.getByLabel("Mức ưu tiên", { exact: true })).toHaveValue("");
-  await expect(adminDetails.getByLabel("Loại yêu cầu", { exact: true })).toHaveValue("");
-  await expect(adminDetails.getByLabel("Thiết bị liên quan", { exact: true })).toHaveValue("");
   async function classify(container) {
     await container.getByLabel("Mức ưu tiên", { exact: true }).selectOption("Thấp");
-    await container.getByLabel("Loại yêu cầu", { exact: true }).selectOption("Phần cứng");
+    await container.getByLabel("Loại yêu cầu", { exact: true }).selectOption("Phần mềm");
     await container.getByLabel("Thiết bị liên quan", { exact: true }).selectOption("none");
   }
-  await classify(adminDetails);
-  await adminDetails
-    .getByLabel("Người xử lý", { exact: true })
-    .selectOption({ label: "Phạm Đức Huy · Technician" });
-  await adminDetails.getByRole("button", { name: "Xác nhận phân công", exact: true }).click();
-  await acknowledge(admin, "Đã phân công");
+  // Helpdesk triages the new ticket and routes it to the "Phần mềm" group.
+  await helpdesk.goto(origin + "/helpdesk/queue");
+  await helpdesk.getByRole("row").filter({ hasText: title }).click();
+  let hdDetails = helpdesk.getByRole("dialog");
+  await images(hdDetails, 3);
+  await expect(hdDetails.getByLabel("Mức ưu tiên", { exact: true })).toHaveValue("");
+  await classify(hdDetails);
+  await hdDetails.getByLabel("Nhóm chuyên môn", { exact: true }).selectOption("phan-mem");
+  await hdDetails.getByRole("button", { name: "Gán nhóm", exact: true }).click();
+  await acknowledge(helpdesk, "Đã gán nhóm");
+  await expect(helpdesk.getByRole("row").filter({ hasText: title })).toHaveCount(0);
+  // The group's supervisor gives it to a technician of the group.
+  await supervisor.goto(origin + "/supervisor/queue");
+  await supervisor.getByRole("row").filter({ hasText: title }).click();
+  const svDetails = supervisor.getByRole("dialog");
+  await images(svDetails, 3);
+  assert.equal(await svDetails.getByRole("region", { name: "Hội thoại Ticket" }).count(), 0);
+  await svDetails.getByLabel("Kỹ thuật viên", { exact: true }).selectOption({ index: 1 });
+  await svDetails.getByRole("button", { name: "Giao việc", exact: true }).click();
+  await acknowledge(supervisor, "Đã chia việc");
   await requester.reload();
   await userRow.click();
   await expect(userDetails.getByRole("heading", { name: title, exact: true })).toBeVisible();
@@ -242,7 +252,7 @@ try {
   assert.equal(await tech.getByRole("button", { name: "Chi tiết & chat", exact: true }).count(), 0);
   await techRow.click();
   const techDetails = tech.getByRole("dialog");
-  await expect(techDetails.getByLabel("Nhân viên Helpdesk nhận Ticket")).toBeVisible();
+  assert.equal(await techDetails.getByRole("button", { name: "Trả về Helpdesk" }).count(), 0);
   await expect(techDetails.getByText("Thấp", { exact: true })).toBeVisible();
   await images(techDetails, 3);
   assert.equal(await techDetails.getByRole("region", { name: "Hội thoại Ticket" }).count(), 0);
@@ -282,32 +292,32 @@ try {
     path: resolve(".runtime/screenshots/" + browserChannel + "-technician-incident-workspace.png"),
     fullPage: true,
   });
-  await tech
-    .getByLabel("Nhân viên Helpdesk nhận Ticket", { exact: true })
-    .selectOption({ label: "Lý Mỹ Duyên · NV-002" });
-  await tech
-    .getByLabel("Lý do chuyển cho Helpdesk", { exact: true })
-    .fill("Nhờ Helpdesk tiếp tục hỗ trợ tài khoản tại máy người dùng.");
-  await tech.getByRole("button", { name: "Chuyển cho Helpdesk", exact: true }).click();
-  await acknowledge(tech, "Đã chuyển yêu cầu cho Helpdesk");
+  // Wrong group: the supervisor hands it back, Helpdesk then handles it personally.
+  await supervisor.getByRole("button", { name: /^Đang xử lý/ }).click();
+  await supervisor.getByRole("row").filter({ hasText: title }).click();
+  await svDetails
+    .getByLabel("Lý do trả về Helpdesk", { exact: true })
+    .fill("Cần Helpdesk hỗ trợ tài khoản trực tiếp tại máy người dùng.");
+  await svDetails.getByRole("button", { name: "Trả về Helpdesk", exact: true }).click();
+  await acknowledge(supervisor, "Đã trả về Helpdesk");
   await helpdesk.bringToFront();
+  await helpdesk.reload();
   await helpdesk.getByRole("row").filter({ hasText: title }).click();
-  const hdDetails = helpdesk.getByRole("dialog");
+  hdDetails = helpdesk.getByRole("dialog");
   await images(hdDetails, 3);
-  assert.equal(await hdDetails.getByRole("textbox").count(), 0);
+  await expect(hdDetails.getByLabel("Mức ưu tiên", { exact: true })).toHaveValue("Thấp");
+  await hdDetails.getByRole("button", { name: "Tự xử lý luôn", exact: true }).click();
+  await acknowledge(helpdesk, "Đã nhận xử lý");
+  await helpdesk.getByRole("button", { name: /^Của tôi/ }).click();
+  await helpdesk.getByRole("row").filter({ hasText: title }).click();
+  await expect(hdDetails.getByRole("button", { name: "Lưu phân loại", exact: true })).toBeVisible();
   assert.equal(await hdDetails.getByRole("region", { name: "Hội thoại Ticket" }).count(), 0);
-  assert.equal(await hdDetails.getByRole("region", { name: "Lịch sử trạng thái" }).count(), 0);
   assert.equal(
     await hdDetails
-      .getByRole("button", { name: /Chờ phản hồi|Ghi kết quả|Chuyển cho Helpdesk|Lưu ghi chú/ })
+      .getByRole("button", { name: /Chờ phản hồi|Ghi kết quả|Trả về Helpdesk|Lưu ghi chú/ })
       .count(),
     0,
   );
-  assert.equal(
-    await hdDetails.getByRole("button", { name: "Lưu phân loại", exact: true }).count(),
-    0,
-  );
-  assert.equal(await hdDetails.getByRole("combobox").count(), 0);
   await hdDetails.getByRole("button", { name: "Close", exact: true }).click();
   await helpdesk.goto(origin + "/helpdesk/resolve");
   await helpdesk.getByLabel("Chọn yêu cầu đang xử lý", { exact: true }).selectOption(ticketId);
@@ -327,7 +337,7 @@ try {
       .getByRole("region", { name: "Hội thoại Ticket" })
       .getByText(techMessage, { exact: true }),
   ).toBeVisible();
-  const hdMessage = "Helpdesk đã nhận phân công và sẽ tiếp tục hỗ trợ bạn.";
+  const hdMessage = "Helpdesk đã nhận xử lý và sẽ tiếp tục hỗ trợ bạn.";
   await helpdesk.getByLabel("Nội dung tin nhắn", { exact: true }).fill(hdMessage);
   await helpdesk.getByRole("button", { name: "Gửi tin nhắn", exact: true }).click();
   await expect(
@@ -443,6 +453,7 @@ try {
   await admin.getByRole("button", { name: /^Đã đóng/ }).click();
   const closedRow = admin.getByRole("row").filter({ hasText: title });
   await closedRow.click();
+  const adminDetails = admin.getByRole("dialog");
   await adminDetails.getByRole("button", { name: "Xóa Ticket", exact: true }).click();
   const deleteDialog = admin.getByRole("alertdialog", { name: `Xóa Ticket ${ticketId}?` });
   await deleteDialog.getByRole("button", { name: "Quay lại", exact: true }).click();
@@ -480,7 +491,7 @@ try {
   await expect(
     withdrawRow.getByText("Đã thu hồi", { exact: true }).filter({ visible: true }),
   ).toBeVisible();
-  await admin.getByRole("button", { name: /^Chờ phân công/ }).click();
+  await admin.getByRole("button", { name: /^Chờ Helpdesk phân loại/ }).click();
   await expect(admin.getByRole("row").filter({ hasText: withdrawTitle })).toHaveCount(0);
   results.push({ page: "End User withdrawal and Admin closed-ticket deletion", status: "PASS" });
   assert.equal(errors.length, 0, JSON.stringify(errors));

@@ -294,10 +294,19 @@ function EntityForm({
       {
         key: "role",
         label: "Vai trò",
-        options: ["admin", "helpdesk", "technician", "end-user"].map((value) => ({
+        options: ["admin", "helpdesk", "supervisor", "technician", "end-user"].map((value) => ({
           value,
           label: value,
         })),
+      },
+      {
+        key: "group_id",
+        label: "Nhóm chuyên môn (Technician / Supervisor)",
+        // Only technicians and supervisors keep a group; the server clears it for others.
+        options: [
+          { value: "", label: "Không thuộc nhóm" },
+          ...w.groups.map((g) => ({ value: g.id, label: g.name })),
+        ],
       },
       {
         key: "department_id",
@@ -396,6 +405,7 @@ function EntityForm({
                   : String(value || "");
           }
           if (entity === "users" && !body["department_id"]) body["department_id"] = null;
+          if (entity === "users" && !body["group_id"]) body["group_id"] = null;
           if (entity === "documents" && w.user.role !== "admin") {
             body["published"] = false;
             body["visibility"] = "internal";

@@ -419,52 +419,35 @@ export function TicketResultReview({ ticket }: { ticket: ApiTicket }) {
   );
 }
 
-export function ReturnToHelpdesk({
-  ticket,
-  compact = false,
-}: {
-  ticket: ApiTicket;
-  compact?: boolean;
-}) {
+/** Supervisor (or Admin) hands a ticket of the wrong group back to the Helpdesk triage queue. */
+export function ReturnToHelpdesk({ ticket }: { ticket: ApiTicket }) {
   const [reason, setReason] = useState(""),
-    [pending, setPending] = useState(false),
-    [recipient, setRecipient] = useState("");
+    [pending, setPending] = useState(false);
   const write = useWrite(),
     actions = useActions();
   const { data: workspace } = useWorkspace();
   const user = workspace?.user;
-  const canTransfer =
-    user?.role === "technician" &&
-    ticket.assignee_id === user.id &&
-    !["Đã đóng", "Đã thu hồi"].includes(ticket.status);
-  const helpdesk = useQuery({
-    queryKey: ["helpdesk-assignees", user?.id],
-    queryFn: ({ signal }) =>
-      api<Pick<ApiUser, "id" | "code" | "name">[]>("/tickets/helpdesk-assignees", { signal }),
-    enabled: canTransfer,
-    staleTime: 30_000,
-    retry: false,
-  });
-  if (!canTransfer) return null;
-  const selected = helpdesk.data?.find((person) => person.id === recipient);
+  const canReturn =
+    !!ticket.group_id &&
+    (user?.role === "admin" || (user?.role === "supervisor" && user.groupId === ticket.group_id)) &&
+    ["Mới", "Đang xử lý", "Chờ phản hồi"].includes(ticket.status);
+  if (!canReturn) return null;
   return (
     <form
       className="space-y-3 rounded-xl border p-4"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (pending || !selected || reason.trim().length < 10) return;
+        if (pending || reason.trim().length < 10) return;
         setPending(true);
         try {
           await write(`/tickets/${ticket.id}/return-to-helpdesk`, {
             version: ticket.version,
             note: reason,
-            assigneeId: selected.id,
           });
           setReason("");
-          setRecipient("");
           actions.notify(
-            "Đã chuyển yêu cầu cho Helpdesk",
-            `${selected.name} đã được giao xử lý yêu cầu ${ticket.id}.`,
+            "Đã trả về Helpdesk",
+            `${ticket.id} quay lại hàng đợi phân loại để Helpdesk gán nhóm khác.`,
           );
         } catch {
           // useWrite already shows the error; keep the form open for a retry.
@@ -473,42 +456,13 @@ export function ReturnToHelpdesk({
         }
       }}
     >
-      <Field label="Nhân viên Helpdesk nhận Ticket">
-        <select
-          className="field"
-          value={recipient}
-          onChange={(event) => setRecipient(event.target.value)}
-          disabled={pending || !helpdesk.data?.length}
-          required
-        >
-          <option value="" disabled>
-            {helpdesk.isPending
-              ? "Đang tải danh sách…"
-              : helpdesk.data?.length
-                ? "Chọn nhân viên Helpdesk"
-                : "Chưa có người nhận"}
-          </option>
-          {helpdesk.data?.map((person) => (
-            <option key={person.id} value={person.id}>
-              {person.name} · {person.code}
-            </option>
-          ))}
-        </select>
-      </Field>
-      {helpdesk.error && (
-        <span role="alert" className="block text-sm text-danger">
-          {helpdesk.error.message}{" "}
-          <Button type="button" variant="link" onClick={() => void helpdesk.refetch()}>
-            Thử lại
-          </Button>
-        </span>
-      )}
+      <h3 className="font-bold">Trả về Helpdesk</h3>
       <Field
-        label={compact ? "Ghi chú / kết quả / lý do chuyển" : "Lý do chuyển cho Helpdesk"}
-        hint="Ghi lý do và các bước đã thử để người nhận tiếp tục xử lý."
+        label="Lý do trả về"
+        hint="Ví dụ: sai nhóm chuyên môn. Ticket rời khỏi nhóm và Helpdesk phân loại lại."
       >
         <textarea
-          aria-label="Lý do chuyển cho Helpdesk"
+          aria-label="Lý do trả về Helpdesk"
           rows={3}
           required
           minLength={10}
@@ -519,12 +473,8 @@ export function ReturnToHelpdesk({
           disabled={pending}
         />
       </Field>
-      <Button
-        type="submit"
-        variant="outline"
-        disabled={pending || !selected || reason.trim().length < 10}
-      >
-        {pending ? "Đang chuyển…" : "Chuyển cho Helpdesk"}
+      <Button type="submit" variant="outline" disabled={pending || reason.trim().length < 10}>
+        {pending ? "Đang trả về…" : "Trả về Helpdesk"}
       </Button>
     </form>
   );

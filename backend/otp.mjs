@@ -38,6 +38,17 @@ async function sendCode(phone, code) {
   assert(response.ok, 503, "Chưa gửi được mã xác minh. Vui lòng thử lại sau.");
   return true;
 }
+const cooldownMessage = "Mã vừa được gửi. Vui lòng dùng mã đó, hoặc chờ 60 giây để yêu cầu mã mới.";
+// Numbers without an account get the same 60-second cooldown as real ones, so a 429
+// never reveals which numbers have accounts. Real accounts are tracked in the database.
+const unknownRequests = new Map();
+function unknownCooldown(phone) {
+  const now = Date.now();
+  for (const [key, at] of unknownRequests) if (now - at >= 60000) unknownRequests.delete(key);
+  if (unknownRequests.has(phone)) return true;
+  if (unknownRequests.size < 10000) unknownRequests.set(phone, now);
+  return false;
+}
 export function mountOtpRoutes(app, pool) {
   const limit = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -62,6 +73,7 @@ export function mountOtpRoutes(app, pool) {
         [phone],
       )
     ).rows[0];
+    if (!user) assert(!unknownCooldown(phone), 429, cooldownMessage);
     if (user) {
       const issued = await transaction(pool, async (client) => {
         const current = (
@@ -80,9 +92,12 @@ export function mountOtpRoutes(app, pool) {
             user.id,
           ])
         ).rows[0];
-        // Yêu cầu quá sớm: không phát hành mã mới nhưng vẫn trả cùng một phản hồi
-        // như mọi trường hợp khác, để không lộ số điện thoại nào có tài khoản.
-        if (prior && Date.now() - new Date(prior.created_at).getTime() < 60000) return false;
+        // Too soon: say so instead of handing out a request id that can never be verified.
+        assert(
+          !prior || Date.now() - new Date(prior.created_at).getTime() >= 60000,
+          429,
+          cooldownMessage,
+        );
         await client.query("DELETE FROM password_reset_otps WHERE user_id=$1", [user.id]);
         await client.query(
           "INSERT INTO password_reset_otps(token_hash,user_id,phone,otp_hash,password_fingerprint,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '5 minutes')",

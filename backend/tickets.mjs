@@ -48,10 +48,14 @@ const actionSchema = z
       "reopen",
       "classify",
       "withdraw",
+      "route",
+      "take",
+      "reject",
     ]),
     version: z.number().int().positive(),
     note: text(0, 10000).default(""),
     assigneeId: z.string().uuid().optional(),
+    groupId: z.string().min(1).max(60).optional(),
     priority: z.enum(priorities).optional(),
     category: z.enum(categories).optional(),
     assetId: z.string().min(1).max(60).nullable().optional(),
@@ -60,13 +64,15 @@ const actionSchema = z
 export const slaMinutes = { "Khẩn cấp": 15, Cao: 30, "Trung bình": 120, Thấp: 1440 };
 
 export const ticketSelect = `SELECT t.*, r.name requester, r.email, d.name department, a.name assignee, a.role assignee_role,
-  assigner.name assigned_by_name,
+  assigner.name assigned_by_name, g.name group_name, sup.name group_supervisor,
   (SELECT CASE WHEN p.auto_close_enabled AND t.status='Đã giải quyết' THEN t.resolved_at+p.auto_close_minutes*interval '1 minute' END FROM ticket_policy p WHERE p.id=true) auto_close_at,
   (SELECT count(*)::int FROM ticket_messages m WHERE m.ticket_id=t.id) comment_count,
   ast.name asset_name, ast.location, aa.name asset_owner
   FROM tickets t JOIN users r ON r.id=t.requester_id LEFT JOIN departments d ON d.id=r.department_id
   LEFT JOIN users a ON a.id=t.assignee_id LEFT JOIN assets ast ON ast.id=t.asset_id
   LEFT JOIN users assigner ON assigner.id=t.assigned_by
+  LEFT JOIN support_groups g ON g.id=t.group_id
+  LEFT JOIN users sup ON sup.group_id=t.group_id AND sup.role='supervisor' AND sup.active
   LEFT JOIN asset_assignments aas ON aas.asset_id=ast.id AND aas.ended_at IS NULL LEFT JOIN users aa ON aa.id=aas.user_id`;
 
 async function event(
@@ -83,7 +89,7 @@ async function event(
     to: ticket.status,
     assigneeId: ticket.assignee_id,
     previousAssigneeId,
-    queueRole: ticket.queue_role,
+    groupId: ticket.group_id,
     note,
     priority: ticket.priority,
     category: ticket.category,
@@ -103,7 +109,10 @@ async function event(
      ), recipients AS (
        SELECT $9::uuid AS id
        UNION SELECT $7::uuid
-       UNION SELECT id FROM users WHERE $10::boolean AND role='admin' AND active
+       UNION SELECT id FROM users WHERE active AND (
+         (role='admin' AND $3 IN ('reopen','withdraw'))
+         OR (role='helpdesk' AND $3 IN ('create','return-to-helpdesk'))
+         OR (role='supervisor' AND group_id=$10 AND $3='route'))
      )
      INSERT INTO notifications(id,user_id,message,ticket_id)
      SELECT gen_random_uuid(),id,$11,$1 FROM recipients WHERE id IS NOT NULL AND id IS DISTINCT FROM $2`,
@@ -117,11 +126,20 @@ async function event(
       ticket.assignee_id,
       JSON.stringify(details),
       ticket.requester_id,
-      ["create", "reopen", "withdraw"].includes(action),
-      `${ticket.id}: ${ticket.title} — ${action === "assign" ? "Admin đã phân công người xử lý" : action === "return-to-helpdesk" ? "Technician đã chuyển trực tiếp cho Helpdesk" : ticket.status}`,
+      ticket.group_id,
+      `${ticket.id}: ${ticket.title} — ${eventMessages[action] || ticket.status}`,
     ],
   );
 }
+
+const eventMessages = {
+  create: "Yêu cầu mới chờ Helpdesk phân loại",
+  route: "Helpdesk đã chuyển cho nhóm chuyên môn, chờ trưởng nhóm chia việc",
+  take: "Helpdesk đã nhận xử lý",
+  reject: "Helpdesk đã từ chối yêu cầu",
+  assign: "Đã giao cho kỹ thuật viên xử lý",
+  "return-to-helpdesk": "Trưởng nhóm trả về Helpdesk để phân loại lại",
+};
 
 export function ticketRouter(pool) {
   const router = Router();
@@ -203,31 +221,22 @@ export function ticketRouter(pool) {
     });
     res.status(201).json(ticket);
   });
-  router.get("/helpdesk-assignees", async (req, res) => {
-    assert(req.user.role === "technician", 403, "Chỉ Technician được chọn người nhận bàn giao.");
-    const { rows } = await pool.query(
-      "SELECT id,code,name FROM users WHERE role='helpdesk' AND active ORDER BY name,code",
-    );
-    res.json(rows);
-  });
   router.get("/:id", async (req, res) => {
-    const scope = ticketScope(req.user, "t", 2);
-    // The ticket scope limits non-admin readers to the participants in this conversation.
-    const canChat = scope.values.length > 0;
-    const comments =
-      canChat && req.user.role === "technician"
-        ? `(SELECT coalesce(json_agg(c ORDER BY c.created_at,c.id),'[]') FROM (
-             SELECT c.id,c.body,c.internal,c.created_at,u.name author,u.id author_id
-             FROM ticket_comments c JOIN users u ON u.id=c.author_id
-             WHERE c.ticket_id=$1 AND c.internal
-           ) c)`
-        : "'[]'::json";
+    const scope = ticketScope(req.user, "t", 4);
+    // Only the requester and the current handler take part in the conversation; a
+    // supervisor or Admin sees the ticket but not the private chat.
+    const participant = "(detail.requester_id=$2 OR detail.assignee_id=$2)";
     const { rows } = await pool.query(
       `WITH detail AS (${ticketSelect} WHERE t.id=$1 AND ${scope.sql})
        SELECT detail.*,
-         ${comments} AS comments,
-         ${canChat ? messageList : "'[]'::json"} AS messages,
-         ${canChat ? "true" : "false"} AS can_chat,
+         CASE WHEN $3::text='technician' AND detail.assignee_id=$2 THEN
+           (SELECT coalesce(json_agg(c ORDER BY c.created_at,c.id),'[]') FROM (
+             SELECT c.id,c.body,c.internal,c.created_at,u.name author,u.id author_id
+             FROM ticket_comments c JOIN users u ON u.id=c.author_id
+             WHERE c.ticket_id=$1 AND c.internal
+           ) c) ELSE '[]'::json END AS comments,
+         CASE WHEN ${participant} THEN ${messageList} ELSE '[]'::json END AS messages,
+         ${participant} AS can_chat,
          (SELECT coalesce(json_agg(e ORDER BY e.created_at),'[]') FROM (
             SELECT e.*,coalesce(u.name,'Hệ thống') actor,a.name assignee
             FROM ticket_events e LEFT JOIN users u ON u.id=e.actor_id
@@ -237,7 +246,7 @@ export function ticketRouter(pool) {
                                    ORDER BY f.created_at),'[]')
           FROM attachments f WHERE f.ticket_id=$1) AS attachments
        FROM detail`,
-      [req.params.id, ...scope.values],
+      [req.params.id, req.user.id, req.user.role, ...scope.values],
     );
     assert(rows[0], 404, "Không tìm thấy Ticket hoặc bạn không có quyền truy cập.");
     res.json(rows[0]);
@@ -267,69 +276,92 @@ export function ticketRouter(pool) {
     });
     res.json({ ok: true });
   });
+  // Who may start each action; the ticket-level checks follow in the transaction.
+  const actionRoles = {
+    assign: [
+      ["admin", "supervisor"],
+      "Chỉ trưởng nhóm hoặc Admin được giao Ticket cho kỹ thuật viên.",
+    ],
+    route: [["admin", "helpdesk"], "Chỉ Helpdesk hoặc Admin được gán nhóm xử lý."],
+    reject: [["admin", "helpdesk"], "Chỉ Helpdesk hoặc Admin được từ chối Ticket."],
+    take: [["helpdesk"], "Chỉ Helpdesk được tự nhận xử lý Ticket khi phân loại."],
+    "return-to-helpdesk": [
+      ["admin", "supervisor"],
+      "Chỉ trưởng nhóm hoặc Admin được trả Ticket về Helpdesk.",
+    ],
+    withdraw: [["end-user"], "Chỉ End User được thu hồi Ticket của mình."],
+    classify: [["admin", "helpdesk", "end-user"], "Bạn không được chỉnh phân loại Ticket."],
+    confirm: [["end-user", "admin", "helpdesk", "supervisor", "technician"], ""],
+    reopen: [["end-user", "admin", "helpdesk", "supervisor", "technician"], ""],
+  };
   const performAction = (forcedAction) => async (req, res) => {
     const action = forcedAction || req.body?.action;
     if (["accept", "escalate"].includes(action))
       assert(false, 403, "Không được tự nhận hoặc phân công Ticket qua thao tác này.");
-    if (action === "assign")
-      assert(req.user.role === "admin", 403, "Chỉ Admin được phân công Ticket.");
-    else if (action === "withdraw")
-      assert(req.user.role === "end-user", 403, "Chỉ End User được thu hồi Ticket của mình.");
-    else if (action === "classify")
-      assert(
-        ["admin", "end-user"].includes(req.user.role),
-        403,
-        "Chỉ Admin và End User được chỉnh phân loại Ticket.",
-      );
-    else if (action === "return-to-helpdesk")
-      assert(
-        req.user.role === "technician",
-        403,
-        "Chỉ Technician được chuyển Ticket cho Helpdesk.",
-      );
-    else if (!["confirm", "reopen"].includes(action))
-      assert(
-        ["helpdesk", "technician"].includes(req.user.role),
-        403,
-        "Bạn không có quyền xử lý Ticket.",
-      );
+    const [roles, denied] = actionRoles[action] || [
+      ["helpdesk", "technician"],
+      "Bạn không có quyền xử lý Ticket.",
+    ];
+    assert(roles.includes(req.user.role), 403, denied);
     const input = actionSchema.parse(
       forcedAction ? { ...req.body, action: forcedAction } : req.body,
     );
     assert(
-      !input.assigneeId || ["assign", "return-to-helpdesk"].includes(action),
+      !input.assigneeId || action === "assign",
       403,
       "Thao tác này không cho phép đổi người xử lý.",
     );
-    if (action === "return-to-helpdesk")
+    assert(!input.groupId || action === "route", 400, "Thao tác này không đổi nhóm xử lý.");
+    if (["assign", "return-to-helpdesk"].includes(action))
       assert(
         input.priority === undefined && input.category === undefined && input.assetId === undefined,
         403,
-        "Technician không được thay đổi phân loại khi chuyển Ticket.",
+        "Phân loại do Helpdesk quyết định; thao tác này không đổi phân loại.",
       );
     const updated = await transaction(pool, async (client) => {
-      const ticket = await getTicket(client, req.user, req.params.id, true);
+      const ticket = await getTicket(client, req.user, req.params.id, true).catch(async (error) => {
+        // A ticket can leave a queue while someone is looking at it (another Helpdesk routed
+        // it, the requester withdrew it). Someone who saw an older version gets a conflict.
+        if (error.status !== 404) throw error;
+        const { rows } = await client.query("SELECT version FROM tickets WHERE id=$1", [
+          req.params.id,
+        ]);
+        assert(
+          !rows[0] || rows[0].version === input.version,
+          409,
+          "Ticket vừa được người khác xử lý. Hãy tải lại trước khi thao tác.",
+        );
+        throw error;
+      });
       assert(
         ticket.version === input.version,
         409,
         "Ticket vừa được cập nhật. Hãy tải lại trước khi thao tác.",
       );
-      assert(ticket.status !== "Đã thu hồi", 409, "Ticket đã được thu hồi.");
+      assert(
+        !["Đã thu hồi", "Đã từ chối"].includes(ticket.status),
+        409,
+        `Ticket ${ticket.status.toLowerCase()}.`,
+      );
       const previous = ticket.status;
       const previousAssigneeId = ticket.assignee_id;
       const owner = ticket.assignee_id === req.user.id;
       const helpdesk = req.user.role === "helpdesk";
       const technician = req.user.role === "technician";
+      const admin = req.user.role === "admin";
+      const inTriage = ticket.status === "Mới" && !ticket.assignee_id && !ticket.group_id;
+      const unassigned = ticket.status === "Mới" && !ticket.assignee_id;
       const classify = async (proposal = false) => {
         assert(
           input.priority && input.category && input.assetId !== undefined,
           400,
-          "Chọn đủ mức ưu tiên, loại yêu cầu và thiết bị liên quan trước khi lưu hoặc phân công.",
+          "Chọn đủ mức ưu tiên, loại yêu cầu và thiết bị liên quan trước khi lưu.",
         );
-        if (input.assetId)
+        // Helpdesk links only a device the requester holds or proposed; Admin any device.
+        if (input.assetId && !(helpdesk && input.assetId === ticket.requested_asset_id))
           await assertAssetAccess(
             client,
-            proposal ? { id: ticket.requester_id, role: "end-user" } : req.user,
+            admin ? req.user : { id: ticket.requester_id, role: "end-user" },
             input.assetId,
           );
         if (proposal) {
@@ -358,71 +390,103 @@ export function ticketRouter(pool) {
             "Chỉ người yêu cầu được thu hồi Ticket.",
           );
           assert(
-            ticket.status === "Mới" &&
-              !ticket.assignee_id &&
-              !ticket.assigned_by &&
-              !ticket.accepted_at &&
-              !ticket.queue_role,
+            unassigned && !ticket.assigned_by && !ticket.accepted_at,
             409,
-            "Chỉ có thể thu hồi Ticket trước lần phân công đầu tiên.",
+            "Chỉ có thể thu hồi Ticket trước khi có người nhận xử lý.",
           );
           ticket.status = "Đã thu hồi";
+          break;
+        case "route": {
+          assert(
+            admin ? unassigned : inTriage,
+            409,
+            "Chỉ gán nhóm cho Ticket mới đang chờ phân loại.",
+          );
+          assert(input.groupId, 400, "Chọn nhóm chuyên môn xử lý.");
+          const group = (
+            await client.query("SELECT id,name FROM support_groups WHERE id=$1", [input.groupId])
+          ).rows[0];
+          assert(group, 400, "Nhóm chuyên môn không tồn tại.");
+          await classify();
+          ticket.group_id = group.id;
+          ticket.routed_by = req.user.id;
+          input.note = `Gán cho nhóm ${group.name}.` + (input.note ? " " + input.note : "");
+          break;
+        }
+        case "take":
+          assert(inTriage, 409, "Chỉ nhận xử lý Ticket đang chờ phân loại.");
+          await classify();
+          ticket.assignee_id = req.user.id;
+          ticket.assigned_by = req.user.id;
+          ticket.status = "Đang xử lý";
+          ticket.accepted_at ||= new Date();
+          break;
+        case "reject":
+          assert(admin ? unassigned : inTriage, 409, "Chỉ từ chối Ticket mới chưa có người xử lý.");
+          assert(input.note.length >= 10, 400, "Nhập lý do từ chối ít nhất 10 ký tự.");
+          ticket.status = "Đã từ chối";
+          ticket.closed_at = new Date();
           break;
         case "assign": {
           assert(
             !["Đã giải quyết", "Đã đóng"].includes(ticket.status),
             409,
-            "Không thể phân công Ticket đã giải quyết đang chờ xác nhận hoặc đã đóng.",
+            "Không thể giao Ticket đã giải quyết hoặc đã đóng.",
           );
-          assert(input.assigneeId, 400, "Chọn nhân viên Helpdesk hoặc Technician.");
-          await classify();
+          assert(
+            admin || ticket.group_id === req.user.group_id,
+            403,
+            "Ticket không thuộc nhóm của bạn.",
+          );
+          assert(
+            ticket.classified_by,
+            409,
+            "Ticket chưa được Helpdesk phân loại. Hãy phân loại và gán nhóm trước.",
+          );
+          assert(input.assigneeId, 400, "Chọn kỹ thuật viên xử lý.");
           const { rows } = await client.query(
-            "SELECT id,role FROM users WHERE id=$1 AND role IN ('helpdesk','technician') AND active FOR SHARE",
+            "SELECT id,group_id FROM users WHERE id=$1 AND role='technician' AND active FOR SHARE",
             [input.assigneeId],
           );
-          assert(rows.length, 400, "Người xử lý phải là Helpdesk hoặc Technician đang hoạt động.");
+          assert(rows.length, 400, "Người nhận phải là kỹ thuật viên đang hoạt động.");
           assert(
-            ticket.queue_role !== "helpdesk" || rows[0].role === "helpdesk",
-            409,
-            "Ticket đang ở hàng đợi Helpdesk. Hãy phân công một nhân viên Helpdesk.",
+            rows[0].group_id && (!ticket.group_id || rows[0].group_id === ticket.group_id),
+            400,
+            "Kỹ thuật viên phải thuộc nhóm đang phụ trách Ticket.",
           );
           assert(
             ticket.assignee_id !== input.assigneeId,
             409,
-            "Ticket đã được giao cho nhân viên này.",
+            "Ticket đã được giao cho kỹ thuật viên này.",
           );
+          ticket.group_id = rows[0].group_id;
           ticket.assignee_id = input.assigneeId;
           ticket.assigned_by = req.user.id;
-          ticket.queue_role = null;
           ticket.status = "Đang xử lý";
           ticket.accepted_at ||= new Date();
           break;
         }
-        case "return-to-helpdesk": {
+        case "return-to-helpdesk":
           assert(
-            technician && owner,
+            admin || (ticket.group_id && ticket.group_id === req.user.group_id),
             403,
-            "Chỉ Technician đang phụ trách được chuyển Ticket cho Helpdesk.",
+            "Ticket không thuộc nhóm của bạn.",
           );
-          assert(ticket.status !== "Đã đóng", 409, "Ticket đã đóng.");
-          assert(input.note.length >= 10, 400, "Nhập lý do chuyển ít nhất 10 ký tự.");
-          assert(input.assigneeId, 400, "Chọn nhân viên Helpdesk nhận Ticket.");
-          const { rows } = await client.query(
-            "SELECT id FROM users WHERE id=$1 AND role='helpdesk' AND active FOR SHARE",
-            [input.assigneeId],
+          assert(
+            ticket.group_id && ["Mới", "Đang xử lý", "Chờ phản hồi"].includes(ticket.status),
+            409,
+            "Chỉ trả về Helpdesk Ticket của nhóm chưa được giải quyết.",
           );
-          assert(rows.length, 400, "Người nhận phải là nhân viên Helpdesk đang hoạt động.");
-          ticket.assignee_id = input.assigneeId;
-          ticket.assigned_by = req.user.id;
-          ticket.queue_role = null;
-          ticket.status = "Đang xử lý";
-          ticket.accepted_at ||= new Date();
+          assert(input.note.length >= 10, 400, "Nhập lý do trả về ít nhất 10 ký tự.");
+          ticket.group_id = null;
+          ticket.assignee_id = null;
+          ticket.status = "Mới";
           ticket.solution = "";
           ticket.resolved_at = null;
           ticket.sla_alert_due_at = null;
           ticket.sla_alert_assignee_id = null;
+          ticket.sla_admin_alert_due_at = null;
           break;
-        }
         case "start":
           assert(
             (technician || helpdesk) && owner && ticket.status === "Mới",
@@ -437,7 +501,7 @@ export function ticketRouter(pool) {
             403,
             "Không thể tạm dừng Ticket này.",
           );
-          assert(input.note.length >= 5, 400, "Nhập lý do chờ phản hồi.");
+          assert(input.note.length >= 5, 400, "Nhập lý do tạm chờ.");
           ticket.status = "Chờ phản hồi";
           break;
         case "resume":
@@ -483,15 +547,22 @@ export function ticketRouter(pool) {
           ticket.solution = "";
           ticket.sla_alert_due_at = null;
           ticket.sla_alert_assignee_id = null;
+          ticket.sla_admin_alert_due_at = null;
           break;
         case "classify":
           assert(ticket.status !== "Đã đóng", 409, "Ticket đã đóng.");
-          assert(
-            req.user.role === "admin" ||
-              (req.user.role === "end-user" && ticket.requester_id === req.user.id),
-            403,
-            "Không được chỉnh Ticket của người khác.",
-          );
+          if (req.user.role === "end-user")
+            assert(
+              ticket.requester_id === req.user.id,
+              403,
+              "Không được chỉnh Ticket của người khác.",
+            );
+          if (helpdesk)
+            assert(
+              inTriage || owner,
+              409,
+              "Chỉ phân loại Ticket đang chờ phân loại hoặc bạn đang xử lý.",
+            );
           await classify(req.user.role === "end-user");
           break;
       }
@@ -499,7 +570,8 @@ export function ticketRouter(pool) {
         `UPDATE tickets SET status=$2,assignee_id=$3,solution=$4,accepted_at=$5,resolved_at=$6,closed_at=$7,
         priority=$8,category=$9,asset_id=$10,due_at=$11,queue_role=$12,assigned_by=$13,
         requested_priority=$14,requested_category=$15,requested_asset_id=$16,classified_by=$17,classification_confirmed_at=$18,
-        closed_automatically=$19,sla_alert_due_at=$20,sla_alert_assignee_id=$21,updated_at=now(),version=version+1 WHERE id=$1 RETURNING *`,
+        closed_automatically=$19,sla_alert_due_at=$20,sla_alert_assignee_id=$21,group_id=$22,routed_by=$23,
+        sla_admin_alert_due_at=$24,updated_at=now(),version=version+1 WHERE id=$1 RETURNING *`,
         [
           ticket.id,
           ticket.status,
@@ -522,6 +594,9 @@ export function ticketRouter(pool) {
           ticket.closed_automatically,
           ticket.sla_alert_due_at,
           ticket.sla_alert_assignee_id,
+          ticket.group_id,
+          ticket.routed_by,
+          ticket.sla_admin_alert_due_at,
         ],
       );
       await event(
@@ -542,16 +617,13 @@ export function ticketRouter(pool) {
   router.post("/:id/return-to-helpdesk", performAction("return-to-helpdesk"));
 
   router.get("/:id/messages", async (req, res) => {
-    const scope = ticketScope(req.user, "t", 2);
-    const canChat = scope.values.length > 0;
-    const { rows } = await pool.query(
-      `SELECT ${canChat ? messageList : "'[]'::json"} AS messages
-       FROM tickets t WHERE t.id=$1 AND ${scope.sql}`,
-      [req.params.id, ...scope.values],
+    const ticket = await getTicket(pool, req.user, req.params.id);
+    assert(
+      canReadConversation(req.user, ticket),
+      403,
+      "Bạn không có quyền đọc hội thoại Ticket này.",
     );
-    assert(rows[0], 404, "Không tìm thấy Ticket hoặc bạn không có quyền truy cập.");
-    assert(canChat, 403, "Bạn không có quyền đọc hội thoại Ticket này.");
-    res.json(rows[0].messages);
+    res.json((await pool.query(`SELECT ${messageList} AS messages`, [ticket.id])).rows[0].messages);
   });
   const sendMessage =
     (legacy = false) =>
@@ -569,11 +641,15 @@ export function ticketRouter(pool) {
           "Chỉ người yêu cầu và người đang xử lý được tham gia hội thoại.",
         );
         assert(
-          !["Đã đóng", "Đã thu hồi"].includes(ticket.status),
+          !["Đã đóng", "Đã thu hồi", "Đã từ chối"].includes(ticket.status),
           409,
-          "Ticket đã đóng hoặc đã thu hồi.",
+          "Ticket đã đóng, đã thu hồi hoặc đã bị từ chối.",
         );
-        assert(ticket.assignee_id, 409, "Ticket đang chờ Admin phân công người xử lý.");
+        assert(
+          ticket.assignee_id,
+          409,
+          "Ticket đang chờ phân loại hoặc chờ trưởng nhóm chia việc.",
+        );
         assert(
           !input.internal || req.user.role === "technician",
           403,

@@ -120,6 +120,10 @@ export function createApp(
       const message = "Số điện thoại này đã liên kết với tài khoản khác.";
       return res.status(409).json({ error: message, fields: [{ field: "phone", message }] });
     }
+    if (error.code === "23505" && error.constraint === "users_one_supervisor_per_group") {
+      const message = "Nhóm này đã có Supervisor đang hoạt động. Mỗi nhóm chỉ có một trưởng nhóm.";
+      return res.status(409).json({ error: message, fields: [{ field: "group_id", message }] });
+    }
     if (error.code === "23505")
       return res.status(409).json({ error: "Mã, email hoặc bản ghi đã tồn tại." });
     if (error.code === "23503")
