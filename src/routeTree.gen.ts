@@ -14,6 +14,7 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as EndUserRouteImport } from './routes/end-user'
 import { Route as HelpdeskRouteImport } from './routes/helpdesk'
 import { Route as HopThuAoRouteImport } from './routes/hop-thu-ao'
+import { Route as SupervisorRouteImport } from './routes/supervisor'
 import { Route as TechnicianRouteImport } from './routes/technician'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAssetsRouteImport } from './routes/admin.assets'
@@ -35,6 +36,9 @@ import { Route as HelpdeskEscalateRouteImport } from './routes/helpdesk.escalate
 import { Route as HelpdeskQueueRouteImport } from './routes/helpdesk.queue'
 import { Route as HelpdeskResolveRouteImport } from './routes/helpdesk.resolve'
 import { Route as HelpdeskTrackingRouteImport } from './routes/helpdesk.tracking'
+import { Route as SupervisorIndexRouteImport } from './routes/supervisor.index'
+import { Route as SupervisorQueueRouteImport } from './routes/supervisor.queue'
+import { Route as SupervisorTeamRouteImport } from './routes/supervisor.team'
 import { Route as TechnicianIndexRouteImport } from './routes/technician.index'
 import { Route as TechnicianAssignedRouteImport } from './routes/technician.assigned'
 import { Route as TechnicianDevicesRouteImport } from './routes/technician.devices'
@@ -64,6 +68,11 @@ const HelpdeskRoute = HelpdeskRouteImport.update({
 const HopThuAoRoute = HopThuAoRouteImport.update({
   id: '/hop-thu-ao',
   path: '/hop-thu-ao',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupervisorRoute = SupervisorRouteImport.update({
+  id: '/supervisor',
+  path: '/supervisor',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TechnicianRoute = TechnicianRouteImport.update({
@@ -171,6 +180,21 @@ const HelpdeskTrackingRoute = HelpdeskTrackingRouteImport.update({
   path: '/tracking',
   getParentRoute: () => HelpdeskRoute,
 } as any)
+const SupervisorIndexRoute = SupervisorIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => SupervisorRoute,
+} as any)
+const SupervisorQueueRoute = SupervisorQueueRouteImport.update({
+  id: '/queue',
+  path: '/queue',
+  getParentRoute: () => SupervisorRoute,
+} as any)
+const SupervisorTeamRoute = SupervisorTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => SupervisorRoute,
+} as any)
 const TechnicianIndexRoute = TechnicianIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -203,6 +227,7 @@ export interface FileRoutesByFullPath {
   '/end-user': typeof EndUserRouteWithChildren
   '/helpdesk': typeof HelpdeskRouteWithChildren
   '/hop-thu-ao': typeof HopThuAoRoute
+  '/supervisor': typeof SupervisorRouteWithChildren
   '/technician': typeof TechnicianRouteWithChildren
   '/admin/assets': typeof AdminAssetsRoute
   '/admin/departments': typeof AdminDepartmentsRoute
@@ -221,6 +246,8 @@ export interface FileRoutesByFullPath {
   '/helpdesk/queue': typeof HelpdeskQueueRoute
   '/helpdesk/resolve': typeof HelpdeskResolveRoute
   '/helpdesk/tracking': typeof HelpdeskTrackingRoute
+  '/supervisor/queue': typeof SupervisorQueueRoute
+  '/supervisor/team': typeof SupervisorTeamRoute
   '/technician/assigned': typeof TechnicianAssignedRoute
   '/technician/devices': typeof TechnicianDevicesRoute
   '/technician/in-progress': typeof TechnicianInProgressRoute
@@ -228,6 +255,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AdminIndexRoute
   '/end-user/': typeof EndUserIndexRoute
   '/helpdesk/': typeof HelpdeskIndexRoute
+  '/supervisor/': typeof SupervisorIndexRoute
   '/technician/': typeof TechnicianIndexRoute
 }
 export interface FileRoutesByTo {
@@ -250,6 +278,8 @@ export interface FileRoutesByTo {
   '/helpdesk/queue': typeof HelpdeskQueueRoute
   '/helpdesk/resolve': typeof HelpdeskResolveRoute
   '/helpdesk/tracking': typeof HelpdeskTrackingRoute
+  '/supervisor/queue': typeof SupervisorQueueRoute
+  '/supervisor/team': typeof SupervisorTeamRoute
   '/technician/assigned': typeof TechnicianAssignedRoute
   '/technician/devices': typeof TechnicianDevicesRoute
   '/technician/in-progress': typeof TechnicianInProgressRoute
@@ -257,6 +287,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminIndexRoute
   '/end-user': typeof EndUserIndexRoute
   '/helpdesk': typeof HelpdeskIndexRoute
+  '/supervisor': typeof SupervisorIndexRoute
   '/technician': typeof TechnicianIndexRoute
 }
 export interface FileRoutesById {
@@ -266,6 +297,7 @@ export interface FileRoutesById {
   '/end-user': typeof EndUserRouteWithChildren
   '/helpdesk': typeof HelpdeskRouteWithChildren
   '/hop-thu-ao': typeof HopThuAoRoute
+  '/supervisor': typeof SupervisorRouteWithChildren
   '/technician': typeof TechnicianRouteWithChildren
   '/admin/assets': typeof AdminAssetsRoute
   '/admin/departments': typeof AdminDepartmentsRoute
@@ -284,6 +316,8 @@ export interface FileRoutesById {
   '/helpdesk/queue': typeof HelpdeskQueueRoute
   '/helpdesk/resolve': typeof HelpdeskResolveRoute
   '/helpdesk/tracking': typeof HelpdeskTrackingRoute
+  '/supervisor/queue': typeof SupervisorQueueRoute
+  '/supervisor/team': typeof SupervisorTeamRoute
   '/technician/assigned': typeof TechnicianAssignedRoute
   '/technician/devices': typeof TechnicianDevicesRoute
   '/technician/in-progress': typeof TechnicianInProgressRoute
@@ -291,6 +325,7 @@ export interface FileRoutesById {
   '/admin/': typeof AdminIndexRoute
   '/end-user/': typeof EndUserIndexRoute
   '/helpdesk/': typeof HelpdeskIndexRoute
+  '/supervisor/': typeof SupervisorIndexRoute
   '/technician/': typeof TechnicianIndexRoute
 }
 export interface FileRouteTypes {
@@ -301,6 +336,7 @@ export interface FileRouteTypes {
     | '/end-user'
     | '/helpdesk'
     | '/hop-thu-ao'
+    | '/supervisor'
     | '/technician'
     | '/admin/assets'
     | '/admin/departments'
@@ -319,6 +355,8 @@ export interface FileRouteTypes {
     | '/helpdesk/queue'
     | '/helpdesk/resolve'
     | '/helpdesk/tracking'
+    | '/supervisor/queue'
+    | '/supervisor/team'
     | '/technician/assigned'
     | '/technician/devices'
     | '/technician/in-progress'
@@ -326,6 +364,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/end-user/'
     | '/helpdesk/'
+    | '/supervisor/'
     | '/technician/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -348,6 +387,8 @@ export interface FileRouteTypes {
     | '/helpdesk/queue'
     | '/helpdesk/resolve'
     | '/helpdesk/tracking'
+    | '/supervisor/queue'
+    | '/supervisor/team'
     | '/technician/assigned'
     | '/technician/devices'
     | '/technician/in-progress'
@@ -355,6 +396,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/end-user'
     | '/helpdesk'
+    | '/supervisor'
     | '/technician'
   id:
     | '__root__'
@@ -363,6 +405,7 @@ export interface FileRouteTypes {
     | '/end-user'
     | '/helpdesk'
     | '/hop-thu-ao'
+    | '/supervisor'
     | '/technician'
     | '/admin/assets'
     | '/admin/departments'
@@ -381,6 +424,8 @@ export interface FileRouteTypes {
     | '/helpdesk/queue'
     | '/helpdesk/resolve'
     | '/helpdesk/tracking'
+    | '/supervisor/queue'
+    | '/supervisor/team'
     | '/technician/assigned'
     | '/technician/devices'
     | '/technician/in-progress'
@@ -388,6 +433,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/end-user/'
     | '/helpdesk/'
+    | '/supervisor/'
     | '/technician/'
   fileRoutesById: FileRoutesById
 }
@@ -397,6 +443,7 @@ export interface RootRouteChildren {
   EndUserRoute: typeof EndUserRouteWithChildren
   HelpdeskRoute: typeof HelpdeskRouteWithChildren
   HopThuAoRoute: typeof HopThuAoRoute
+  SupervisorRoute: typeof SupervisorRouteWithChildren
   TechnicianRoute: typeof TechnicianRouteWithChildren
 }
 
@@ -435,6 +482,13 @@ declare module '@tanstack/react-router' {
       path: '/hop-thu-ao'
       fullPath: '/hop-thu-ao'
       preLoaderRoute: typeof HopThuAoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/supervisor': {
+      id: '/supervisor'
+      path: '/supervisor'
+      fullPath: '/supervisor'
+      preLoaderRoute: typeof SupervisorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/technician': {
@@ -584,6 +638,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HelpdeskTrackingRouteImport
       parentRoute: typeof HelpdeskRoute
     }
+    '/supervisor/': {
+      id: '/supervisor/'
+      path: '/'
+      fullPath: '/supervisor/'
+      preLoaderRoute: typeof SupervisorIndexRouteImport
+      parentRoute: typeof SupervisorRoute
+    }
+    '/supervisor/queue': {
+      id: '/supervisor/queue'
+      path: '/queue'
+      fullPath: '/supervisor/queue'
+      preLoaderRoute: typeof SupervisorQueueRouteImport
+      parentRoute: typeof SupervisorRoute
+    }
+    '/supervisor/team': {
+      id: '/supervisor/team'
+      path: '/team'
+      fullPath: '/supervisor/team'
+      preLoaderRoute: typeof SupervisorTeamRouteImport
+      parentRoute: typeof SupervisorRoute
+    }
     '/technician/': {
       id: '/technician/'
       path: '/'
@@ -689,6 +764,22 @@ const HelpdeskRouteWithChildren = HelpdeskRoute._addFileChildren(
   HelpdeskRouteChildren,
 )
 
+interface SupervisorRouteChildren {
+  SupervisorQueueRoute: typeof SupervisorQueueRoute
+  SupervisorTeamRoute: typeof SupervisorTeamRoute
+  SupervisorIndexRoute: typeof SupervisorIndexRoute
+}
+
+const SupervisorRouteChildren: SupervisorRouteChildren = {
+  SupervisorQueueRoute: SupervisorQueueRoute,
+  SupervisorTeamRoute: SupervisorTeamRoute,
+  SupervisorIndexRoute: SupervisorIndexRoute,
+}
+
+const SupervisorRouteWithChildren = SupervisorRoute._addFileChildren(
+  SupervisorRouteChildren,
+)
+
 interface TechnicianRouteChildren {
   TechnicianAssignedRoute: typeof TechnicianAssignedRoute
   TechnicianDevicesRoute: typeof TechnicianDevicesRoute
@@ -715,6 +806,7 @@ const rootRouteChildren: RootRouteChildren = {
   EndUserRoute: EndUserRouteWithChildren,
   HelpdeskRoute: HelpdeskRouteWithChildren,
   HopThuAoRoute: HopThuAoRoute,
+  SupervisorRoute: SupervisorRouteWithChildren,
   TechnicianRoute: TechnicianRouteWithChildren,
 }
 export const routeTree = rootRouteImport

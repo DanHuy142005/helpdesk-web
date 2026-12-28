@@ -80,13 +80,27 @@ try {
       priority: "Cao",
       category: "Phần cứng",
     });
-    ticket = await call(admin, `/tickets/${ticket.id}/assign`, {
-      version: ticket.version,
-      assigneeId: users[role].id,
-      priority: "Khẩn cấp",
-      category: "Phần cứng",
-      assetId: null,
-    });
+    const classification = { priority: "Khẩn cấp", category: "Phần cứng", assetId: null };
+    // Helpdesk triages: handle it personally, or route to the group and (here Admin, standing
+    // in for the group's supervisor) give it to the technician.
+    if (role === "helpdesk")
+      ticket = await call(pages.helpdesk, `/tickets/${ticket.id}/actions`, {
+        action: "take",
+        version: ticket.version,
+        ...classification,
+      });
+    else {
+      ticket = await call(admin, `/tickets/${ticket.id}/actions`, {
+        action: "route",
+        version: ticket.version,
+        groupId: users.technician.groupId,
+        ...classification,
+      });
+      ticket = await call(admin, `/tickets/${ticket.id}/assign`, {
+        version: ticket.version,
+        assigneeId: users.technician.id,
+      });
+    }
     await pool.query(
       "UPDATE tickets SET created_at=now()-interval '16 minutes',due_at=now()-interval '1 minute' WHERE id=$1 AND requester_id=$2",
       [ticket.id, users["end-user"].id],
@@ -101,9 +115,12 @@ try {
     await handler.getByRole("dialog").getByRole("button").filter({ hasText: ticket.id }).click();
     const detail = handler.getByRole("dialog");
     await expect(detail.getByText("Đã quá hạn SLA", { exact: true })).toBeVisible();
-    // Handlers must not see classification controls; a Technician does see the Helpdesk picker.
+    // Classification belongs to Helpdesk: its own ticket shows the controls, a Technician's not.
     for (const label of ["Mức ưu tiên", "Loại yêu cầu", "Thiết bị liên quan"])
-      assert.equal(await detail.getByLabel(label, { exact: true }).count(), 0);
+      assert.equal(
+        await detail.getByLabel(label, { exact: true }).count(),
+        role === "helpdesk" ? 1 : 0,
+      );
     await detail.getByRole("button", { name: "Close", exact: true }).click();
     await expect
       .poll(

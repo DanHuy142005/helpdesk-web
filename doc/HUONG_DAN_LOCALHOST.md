@@ -47,7 +47,9 @@ Trên máy cá nhân, khi chưa cấu hình SMS, mã OTP luôn là **123456** đ
 Trên máy chủ thật (`NODE_ENV=production`) mã là số ngẫu nhiên và chỉ gửi qua SMS;
 chưa cấu hình SMS thì chức năng này báo người dùng liên hệ Admin đặt lại mật khẩu. Mã và phiên đặt lại đều có
 hiệu lực 5 phút, chỉ dùng một lần; tối đa 5 lần nhập sai cho mỗi mã. Yêu cầu
-mã mới cách nhau ít nhất 60 giây. Đổi mật khẩu thu hồi mọi phiên của tài khoản.
+mã mới cách nhau ít nhất 60 giây; yêu cầu sớm hơn thì trang báo dùng mã vừa gửi.
+Rời trang (ví dụ để mở hộp thư ảo) rồi quay lại trong 5 phút thì trang vẫn ở bước
+nhập OTP, không cần yêu cầu mã lại. Đổi mật khẩu thu hồi mọi phiên của tài khoản.
 
 Admin vào **Nhân viên** → nhấp nhân viên → điền **Số điện thoại liên kết** → lưu.
 Số Việt Nam dạng `09...` được chuẩn hóa thành `+849...`; mỗi số chỉ gắn với

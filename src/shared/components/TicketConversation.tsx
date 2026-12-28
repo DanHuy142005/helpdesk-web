@@ -8,6 +8,7 @@ import type { ApiMessage, TicketDetail } from "../api/types";
 const roleNames = {
   admin: "Admin",
   helpdesk: "Helpdesk",
+  supervisor: "Supervisor",
   technician: "Technician",
   "end-user": "End User",
 };

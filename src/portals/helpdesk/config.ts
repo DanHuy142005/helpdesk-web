@@ -22,7 +22,7 @@ export const helpdeskConfig: PortalConfig = {
       title: "Công việc",
       items: [
         { label: "Dashboard", to: "/helpdesk", icon: LayoutDashboard, exact: true },
-        { label: "Ticket được giao", to: "/helpdesk/queue", icon: Inbox },
+        { label: "Phân loại Ticket", to: "/helpdesk/queue", icon: Inbox },
         { label: "Xử lý sự cố", to: "/helpdesk/resolve", icon: Wrench },
       ],
     },

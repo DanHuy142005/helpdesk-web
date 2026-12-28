@@ -22,12 +22,44 @@ const completed = (status: TicketStatus) => ["Đã giải quyết", "Đã đóng
 const avg = (values: number[]) =>
   values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0;
 const pct = (n: number, total: number) => (total ? Math.round((n / total) * 100) : 0);
-const roleLabels: Record<Role, "Admin" | "Helpdesk" | "Technician" | "End User"> = {
+const roleLabels: Record<Role, "Admin" | "Helpdesk" | "Supervisor" | "Technician" | "End User"> = {
   admin: "Admin",
   helpdesk: "Helpdesk",
+  supervisor: "Supervisor",
   technician: "Technician",
   "end-user": "End User",
 };
+/** One line for a routing event: route, take, reject, assign or return. */
+export function describeAssignment(event: {
+  action: string;
+  actor: string;
+  assignee: string | null;
+}) {
+  switch (event.action) {
+    case "route":
+      return `${event.actor} phân loại và gán cho nhóm chuyên môn`;
+    case "take":
+      return `${event.actor} tự nhận xử lý`;
+    case "reject":
+      return `${event.actor} từ chối yêu cầu`;
+    case "assign":
+      return `${event.actor} giao cho ${event.assignee || "—"}`;
+    case "return-to-helpdesk":
+      return `${event.actor} trả về Helpdesk để phân loại lại`;
+    default:
+      return event.actor;
+  }
+}
+/** Who a ticket without a handler is waiting for, in the Helpdesk → group → technician flow. */
+export function waitingLabel(t: {
+  status: TicketStatus;
+  group_id: string | null;
+  group_name: string | null;
+}) {
+  if (t.status === "Đã thu hồi" || t.status === "Đã từ chối") return "—";
+  if (t.group_id) return `Chờ trưởng nhóm ${t.group_name || ""} chia việc`.replace("  ", " ");
+  return "Chờ Helpdesk phân loại";
+}
 export function usePortalData(range?: { from: string; to: string }) {
   const { data: w } = useWorkspace();
   if (!w) throw new Error("Workspace not loaded");
@@ -41,13 +73,7 @@ export function usePortalData(range?: { from: string; to: string }) {
     ...t,
     requester: t.requester || "—",
     department: t.department || "—",
-    assignee:
-      t.assignee ||
-      (t.status === "Đã thu hồi"
-        ? "—"
-        : t.queue_role === "helpdesk"
-          ? "Chờ Admin phân công Helpdesk"
-          : "Chờ Admin phân công"),
+    assignee: t.assignee || waitingLabel(t),
     createdAt: format(t.created_at),
     updatedAt: new Date(t.updated_at).toLocaleString("vi-VN"),
     progress: {
@@ -58,11 +84,12 @@ export function usePortalData(range?: { from: string; to: string }) {
       "Đã giải quyết": 90,
       "Đã đóng": 100,
       "Đã thu hồi": 0,
+      "Đã từ chối": 0,
     }[t.status],
     channel: "Cổng web" as const,
     waiting: Math.max(0, Math.floor((now.getTime() - Date.parse(t.created_at)) / 60000)) + " phút",
     slaLeft:
-      t.status === "Đã thu hồi"
+      t.status === "Đã thu hồi" || t.status === "Đã từ chối"
         ? "—"
         : (Date.parse(t.due_at) < now.getTime() ? "Quá hạn " : "Còn ") +
           Math.abs(Math.round((Date.parse(t.due_at) - now.getTime()) / 60000)) +
@@ -185,7 +212,10 @@ export function usePortalData(range?: { from: string; to: string }) {
     total: tickets.length,
     new: tickets.filter((t) => t.status === "Mới").length,
     unassigned: tickets.filter((t) => !t.assignee_id && isOpenTicketStatus(t.status)).length,
-    pendingHelpdesk: tickets.filter((t) => !t.assignee_id && t.queue_role === "helpdesk").length,
+    triage: tickets.filter((t) => t.status === "Mới" && !t.assignee_id && !t.group_id).length,
+    pendingGroup: tickets.filter(
+      (t) => !!t.group_id && !t.assignee_id && isOpenTicketStatus(t.status),
+    ).length,
     active: tickets.filter((t) => isOpenTicketStatus(t.status)).length,
     processing: tickets.filter((t) => t.status === "Đang xử lý").length,
     waiting: tickets.filter((t) => t.status === "Chờ phản hồi").length,
@@ -316,7 +346,7 @@ export function usePortalData(range?: { from: string; to: string }) {
         status: e.to_status,
       })),
     assignments: w.events.filter((event) =>
-      ["assign", "return-to-helpdesk"].includes(event.action),
+      ["route", "take", "reject", "assign", "return-to-helpdesk"].includes(event.action),
     ),
     jobs,
     results,

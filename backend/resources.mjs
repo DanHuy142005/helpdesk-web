@@ -29,8 +29,12 @@ const schemas = {
         .max(254)
         .transform((v) => v.toLowerCase()),
       phone: optionalPhoneSchema.optional(),
-      role: z.enum(["admin", "helpdesk", "technician", "end-user"]),
+      role: z.enum(["admin", "helpdesk", "supervisor", "technician", "end-user"]),
       department_id: s().nullable(),
+      group_id: s(0, 60)
+        .nullable()
+        .optional()
+        .transform((v) => v || null),
       position: s(0),
       active: z.boolean(),
       password: z.string().min(7).max(128).optional(),
@@ -76,6 +80,7 @@ const employeeColumns = {
   phone: "Số điện thoại",
   role: "Vai trò",
   department_id: "Mã phòng ban",
+  group_id: "Nhóm chuyên môn",
   position: "Chức vụ",
   password: "Mật khẩu",
 };
@@ -116,6 +121,21 @@ export async function assertDocument(client, user, id) {
   return doc;
 }
 
+// Technicians and supervisors belong to exactly one support group; nobody else has one.
+async function checkGroup(client, record, row) {
+  const prefix = row ? `Dòng ${row}: ` : "";
+  const grouped = ["technician", "supervisor"].includes(record.role);
+  if (!grouped) {
+    record.group_id = null;
+    return;
+  }
+  assert(record.group_id, 400, prefix + "Chọn nhóm chuyên môn cho Technician hoặc Supervisor.");
+  const { rows } = await client.query("SELECT id FROM support_groups WHERE id=$1", [
+    record.group_id,
+  ]);
+  assert(rows.length, 400, prefix + "Nhóm chuyên môn không tồn tại.");
+}
+
 export function resourceRouter(pool) {
   const router = Router();
   router.post("/users/import", async (req, res) => {
@@ -152,6 +172,7 @@ export function resourceRouter(pool) {
     }
     await transaction(pool, async (client) => {
       for (const { row, record } of records) {
+        await checkGroup(client, record, row);
         try {
           await saveResource(client, {
             actor: req.user.id,
@@ -170,6 +191,8 @@ export function resourceRouter(pool) {
           }
           if (error.code === "23503" && error.constraint === "users_department_id_fkey")
             assert(false, 400, `Dòng ${row}: mã phòng ban không tồn tại.`);
+          if (error.code === "23505" && error.constraint === "users_one_supervisor_per_group")
+            assert(false, 409, `Dòng ${row}: nhóm này đã có Supervisor đang hoạt động.`);
           throw error;
         }
       }
@@ -201,6 +224,7 @@ export function resourceRouter(pool) {
           const record = { ...input };
           delete record.id;
           if (entity === "users") {
+            await checkGroup(client, record);
             const password = record.password;
             delete record.password;
             assert(update || password, 400, "Tài khoản mới cần mật khẩu ít nhất 7 ký tự.");

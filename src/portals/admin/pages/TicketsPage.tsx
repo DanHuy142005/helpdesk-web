@@ -18,13 +18,15 @@ export function AdminTicketsPage() {
       ? tickets
       : tab === "unassigned"
         ? tickets.filter((t) => !t.assignee_id && isOpenTicketStatus(t.status))
-        : tab === "helpdesk"
-          ? tickets.filter((t) => t.queue_role === "helpdesk" && !t.assignee_id)
-          : tab === "open"
-            ? tickets.filter((t) => isOpenTicketStatus(t.status))
-            : tab === "closed"
-              ? tickets.filter((t) => t.status === "Đã đóng")
-              : tickets.filter((t) => ["Đã giải quyết", "Đã đóng"].includes(t.status));
+        : tab === "triage"
+          ? tickets.filter((t) => t.status === "Mới" && !t.assignee_id && !t.group_id)
+          : tab === "group"
+            ? tickets.filter((t) => !!t.group_id && !t.assignee_id && isOpenTicketStatus(t.status))
+            : tab === "open"
+              ? tickets.filter((t) => isOpenTicketStatus(t.status))
+              : tab === "closed"
+                ? tickets.filter((t) => t.status === "Đã đóng")
+                : tickets.filter((t) => ["Đã giải quyết", "Đã đóng"].includes(t.status));
   const rows = baseRows.filter(
     (t) =>
       (!assignee || t.assignee_id === assignee) &&
@@ -37,7 +39,7 @@ export function AdminTicketsPage() {
       <PageHeader
         eyebrow="Vận hành"
         title="Quản lý Ticket"
-        description="Phân công Ticket cho Helpdesk hoặc Technician, theo dõi tiến độ và hàng đợi chờ xử lý."
+        description="Giám sát toàn bộ luồng: Helpdesk phân loại, gán nhóm; trưởng nhóm chia việc cho kỹ thuật viên. Admin có thể can thiệp khi Ticket quá hạn."
         actions={
           <Button variant="brand" onClick={() => actions.newTicket()}>
             <Plus /> Tạo Ticket
@@ -87,6 +89,7 @@ export function AdminTicketsPage() {
                       <option value="">Tất cả</option>
                       {workspace.users
                         .filter((u) => ["helpdesk", "technician"].includes(u.role))
+                        .sort((a, b) => a.role.localeCompare(b.role))
                         .map((u) => (
                           <option key={u.id} value={u.id}>
                             {u.name}
@@ -124,8 +127,9 @@ export function AdminTicketsPage() {
               onChange={setTab}
               tabs={[
                 { value: "all", label: "Tất cả", count: tickets.length },
-                { value: "unassigned", label: "Chờ phân công", count: stats.unassigned },
-                { value: "helpdesk", label: "Chờ giao Helpdesk", count: stats.pendingHelpdesk },
+                { value: "unassigned", label: "Chưa có người xử lý", count: stats.unassigned },
+                { value: "triage", label: "Chờ Helpdesk phân loại", count: stats.triage },
+                { value: "group", label: "Chờ trưởng nhóm chia việc", count: stats.pendingGroup },
                 { value: "open", label: "Đang mở", count: stats.active },
                 { value: "done", label: "Hoàn tất", count: stats.solved },
                 { value: "closed", label: "Đã đóng", count: stats.closed },

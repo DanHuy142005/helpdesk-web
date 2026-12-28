@@ -52,23 +52,39 @@ export async function runTicketMaintenance(pool, now = new Date()) {
         closed++;
       }
     }
+    // Escalation: at the deadline the group's supervisor (and the handler) hear first; a
+    // ticket that no group owns goes straight to Admin. Four hours later Admin is told too.
+    const open = "status NOT IN ('Đã giải quyết','Đã đóng','Đã thu hồi','Đã từ chối')";
+    const notify = async (users, ticket, message) => {
+      for (const user of new Set(users.filter(Boolean)))
+        await client.query(
+          "INSERT INTO notifications(id,user_id,message,ticket_id) VALUES($1,$2,$3,$4)",
+          [randomUUID(), user, message, ticket.id],
+        );
+    };
+    const supervisorOf = async (groupId) =>
+      groupId
+        ? (
+            await client.query(
+              "SELECT id FROM users WHERE role='supervisor' AND active AND group_id=$1",
+              [groupId],
+            )
+          ).rows.map((row) => row.id)
+        : [];
     const overdue = (
       await client.query(
-        "SELECT * FROM tickets WHERE status NOT IN ('Đã giải quyết','Đã đóng','Đã thu hồi') AND assignee_id IS NOT NULL AND due_at<$1 AND (sla_alert_due_at IS DISTINCT FROM due_at OR sla_alert_assignee_id IS DISTINCT FROM assignee_id) ORDER BY due_at LIMIT 500 FOR UPDATE SKIP LOCKED",
+        `SELECT * FROM tickets WHERE ${open} AND due_at<$1 AND sla_alert_due_at IS DISTINCT FROM due_at
+         ORDER BY due_at LIMIT 500 FOR UPDATE SKIP LOCKED`,
         [now],
       )
     ).rows;
     for (const ticket of overdue) {
-      for (const user of new Set([ticket.assignee_id, ...admins]))
-        await client.query(
-          "INSERT INTO notifications(id,user_id,message,ticket_id) VALUES($1,$2,$3,$4)",
-          [
-            randomUUID(),
-            user,
-            `${ticket.id}: đã quá hạn SLA. Vui lòng ưu tiên xử lý ${ticket.title}.`,
-            ticket.id,
-          ],
-        );
+      const supervisors = await supervisorOf(ticket.group_id);
+      await notify(
+        [ticket.assignee_id, ...(supervisors.length ? supervisors : admins)],
+        ticket,
+        `${ticket.id}: đã quá hạn SLA. Vui lòng ưu tiên xử lý ${ticket.title}.`,
+      );
       await client.query(
         "UPDATE tickets SET sla_alert_due_at=due_at,sla_alert_assignee_id=assignee_id WHERE id=$1",
         [ticket.id],
@@ -76,6 +92,30 @@ export async function runTicketMaintenance(pool, now = new Date()) {
       await audit(client, null, "sla-overdue", "tickets", ticket.id, {
         dueAt: ticket.due_at,
         assigneeId: ticket.assignee_id,
+        notified: supervisors.length ? "supervisor" : "admin",
+      });
+      alerted++;
+    }
+    const late = (
+      await client.query(
+        `SELECT * FROM tickets WHERE ${open} AND due_at+interval '4 hours'<$1
+           AND sla_admin_alert_due_at IS DISTINCT FROM due_at
+         ORDER BY due_at LIMIT 500 FOR UPDATE SKIP LOCKED`,
+        [now],
+      )
+    ).rows;
+    for (const ticket of late) {
+      await notify(
+        admins,
+        ticket,
+        `${ticket.id}: quá hạn SLA hơn 4 giờ, cần Admin can thiệp — ${ticket.title}.`,
+      );
+      await client.query("UPDATE tickets SET sla_admin_alert_due_at=due_at WHERE id=$1", [
+        ticket.id,
+      ]);
+      await audit(client, null, "sla-escalate-admin", "tickets", ticket.id, {
+        dueAt: ticket.due_at,
+        groupId: ticket.group_id,
       });
       alerted++;
     }

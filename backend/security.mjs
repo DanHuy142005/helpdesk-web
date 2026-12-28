@@ -38,6 +38,7 @@ export const publicUser = (row) => ({
   phone: row.phone || null,
   role: row.role,
   departmentId: row.department_id,
+  groupId: row.group_id || null,
   position: row.position,
   active: row.active,
 });
@@ -47,11 +48,22 @@ export async function audit(client, actor, action, entity, entityId, details = {
     [randomUUID(), actor, action, entity, entityId, JSON.stringify(details)],
   );
 }
+// The Helpdesk triage queue: new tickets that nobody handles yet and no group owns.
+export const triageQueue = (alias = "t") =>
+  `(${alias}.status = 'Mới' AND ${alias}.assignee_id IS NULL AND ${alias}.group_id IS NULL)`;
 export function ticketScope(user, alias = "t", offset = 1) {
   if (user.role === "end-user")
     return { sql: `${alias}.requester_id = $${offset}`, values: [user.id] };
-  if (["helpdesk", "technician"].includes(user.role))
+  if (user.role === "helpdesk")
+    return {
+      sql: `(${alias}.assignee_id = $${offset} OR ${triageQueue(alias)})`,
+      values: [user.id],
+    };
+  if (user.role === "technician")
     return { sql: `${alias}.assignee_id = $${offset}`, values: [user.id] };
+  // A supervisor sees every ticket of the group; without a group, none.
+  if (user.role === "supervisor")
+    return { sql: `${alias}.group_id = $${offset}`, values: [user.group_id || ""] };
   return { sql: "TRUE", values: [] };
 }
 export async function getTicket(client, user, id, lock = false) {
@@ -64,11 +76,12 @@ export async function getTicket(client, user, id, lock = false) {
   return rows[0];
 }
 export async function assertAssetAccess(client, user, id) {
+  const scope = ticketScope(user, "t", 4);
   const { rows } = await client.query(
     `SELECT a.id FROM assets a WHERE a.id=$1 AND ($2::text = 'admin'
       OR EXISTS(SELECT 1 FROM asset_assignments aa WHERE aa.asset_id=a.id AND aa.user_id=$3 AND aa.ended_at IS NULL)
-      OR ($2::text IN ('helpdesk','technician') AND EXISTS(SELECT 1 FROM tickets t WHERE t.asset_id=a.id AND t.assignee_id=$3)))`,
-    [id, user.role, user.id],
+      OR ($2::text <> 'end-user' AND EXISTS(SELECT 1 FROM tickets t WHERE t.asset_id=a.id AND ${scope.sql})))`,
+    [id, user.role, user.id, ...scope.values],
   );
   assert(rows.length, 403, "Thiết bị không thuộc phạm vi truy cập.");
 }

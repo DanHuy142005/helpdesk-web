@@ -25,7 +25,7 @@ export interface NavGroup {
 }
 
 export interface PortalConfig {
-  id: "admin" | "helpdesk" | "technician" | "end-user";
+  id: "admin" | "helpdesk" | "supervisor" | "technician" | "end-user";
   /** CSS class in styles.css that sets the portal's brand accent. */
   themeClass: string;
   homeTo: AppPath;

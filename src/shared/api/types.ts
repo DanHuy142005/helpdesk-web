@@ -1,5 +1,5 @@
 import type { TicketPriority, TicketStatus } from "../lib/ticket";
-export type Role = "admin" | "helpdesk" | "technician" | "end-user";
+export type Role = "admin" | "helpdesk" | "supervisor" | "technician" | "end-user";
 export interface ApiUser {
   id: string;
   code: string;
@@ -13,6 +13,19 @@ export interface ApiUser {
   position: string;
   active: boolean;
   devices?: number;
+  group_id?: string | null;
+  groupId?: string | null;
+  group_name?: string | null;
+  /** Open tickets the person handles now, for choosing a free technician. */
+  open_load?: number;
+}
+export interface ApiGroup {
+  id: string;
+  name: string;
+  supervisor_id: string | null;
+  supervisor: string | null;
+  technicians: number;
+  open_tickets: number;
 }
 export interface ApiTicket {
   id: string;
@@ -38,6 +51,10 @@ export interface ApiTicket {
   assigned_by: string | null;
   assigned_by_name: string | null;
   queue_role: "helpdesk" | null;
+  group_id: string | null;
+  group_name: string | null;
+  group_supervisor: string | null;
+  routed_by: string | null;
   asset_id: string | null;
   asset_name: string | null;
   location: string | null;
@@ -164,6 +181,7 @@ export interface Workspace {
     created_at: string;
   }[];
   events: ApiEvent[];
+  groups: ApiGroup[];
   serverTime: string;
 }
 export type Entity = "users" | "departments" | "assets" | "software" | "documents";

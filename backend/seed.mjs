@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { transaction } from "./db.mjs";
 import { hashPassword } from "./security.mjs";
 import { addSampleWorkspace } from "./seed-workspace.mjs";
+import { ensureSupportGroups } from "./support-groups.mjs";
 
 export async function seed(pool, { password, accountsFile, includeWorkspace = false } = {}) {
   return transaction(pool, async (client) => {
@@ -92,7 +93,7 @@ export async function seed(pool, { password, accountsFile, includeWorkspace = fa
       [
         "Quy trình xử lý sự cố CNTT",
         "Quy trình",
-        "Nhân viên gửi yêu cầu. Admin phân công Helpdesk hoặc Technician. Người được giao giải quyết và chat với người yêu cầu. Technician đang phụ trách có thể chọn một nhân viên Helpdesk để bàn giao trực tiếp kèm lý do. Người phụ trách ghi kết quả. Người yêu cầu xác nhận đóng hoặc yêu cầu xử lý tiếp.",
+        "Nhân viên gửi yêu cầu. Helpdesk phân loại rồi tự xử lý, từ chối hoặc gán cho nhóm Mạng, Phần cứng hay Phần mềm. Trưởng nhóm (Supervisor) giao cho một kỹ thuật viên trong nhóm hoặc trả về Helpdesk nếu sai nhóm. Người phụ trách chat với người yêu cầu và ghi kết quả. Quá hạn SLA báo trưởng nhóm, quá thêm 4 giờ báo Admin. Người yêu cầu xác nhận đóng hoặc yêu cầu xử lý tiếp.",
       ],
       [
         "Chính sách bảo mật tài khoản",
@@ -184,7 +185,8 @@ export async function seed(pool, { password, accountsFile, includeWorkspace = fa
       ],
     );
     if (includeWorkspace) await addSampleWorkspace(client, accounts);
-    const credentials = accounts.map((a) => ({
+    const supervisors = await ensureSupportGroups(client, { password: demoPassword });
+    const credentials = [...accounts, ...supervisors].map((a) => ({
       email: a.email,
       role: a.role,
       password: demoPassword,
@@ -193,6 +195,6 @@ export async function seed(pool, { password, accountsFile, includeWorkspace = fa
       await mkdir(new URL("../.runtime/", import.meta.url), { recursive: true });
       await writeFile(accountsFile, JSON.stringify(credentials, null, 2), { mode: 0o600 });
     }
-    return { accounts, credentials };
+    return { accounts: [...accounts, ...supervisors], credentials };
   });
 }

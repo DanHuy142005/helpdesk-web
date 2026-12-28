@@ -26,6 +26,28 @@ export function LoginPage() {
   return <LoginForm />;
 }
 
+// The OTP step survives leaving the page (e.g. to open the virtual mailbox) for 5 minutes,
+// the lifetime of the code.
+const RECOVERY_KEY = "nexdesk-password-recovery";
+interface SavedRecovery {
+  phone: string;
+  requestId: string;
+  maskedPhone: string;
+  delivery: string;
+  resendAt: number;
+  savedAt: number;
+}
+function loadRecovery(): SavedRecovery | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(RECOVERY_KEY) || "null") as SavedRecovery;
+    if (saved && Date.now() - saved.savedAt < 5 * 60000) return saved;
+  } catch {
+    // Unreadable storage: start the recovery again.
+  }
+  sessionStorage.removeItem(RECOVERY_KEY);
+  return null;
+}
+
 export function LoginForm() {
   const client = useQueryClient();
   const [mode, setMode] = useState<"login" | "phone" | "verify" | "reset" | "complete">("login");
@@ -47,9 +69,21 @@ export function LoginForm() {
   const [error, setError] = useState(""),
     [pending, setPending] = useState(false);
   const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  useEffect(() => {
+    const saved = loadRecovery();
+    if (saved) {
+      setPhone(saved.phone);
+      setRequestId(saved.requestId);
+      setMaskedPhone(saved.maskedPhone);
+      setDelivery(saved.delivery);
+      setResendAt(saved.resendAt);
+      setMode("verify");
+    }
+    setReady(true);
+  }, []);
   const busy = pending || !ready;
   function changeMode(next: typeof mode) {
+    if (next === "login" || next === "phone") sessionStorage.removeItem(RECOVERY_KEY);
     setMode(next);
     setError("");
     setChallenge("");
@@ -62,10 +96,19 @@ export function LoginForm() {
         body: JSON.stringify({ phone }),
       },
     );
-    setRequestId(result.requestId);
-    setMaskedPhone(result.phone);
-    setDelivery(result.delivery);
-    setResendAt(Date.now() + 60000);
+    const saved: SavedRecovery = {
+      phone,
+      requestId: result.requestId,
+      maskedPhone: result.phone,
+      delivery: result.delivery,
+      resendAt: Date.now() + 60000,
+      savedAt: Date.now(),
+    };
+    sessionStorage.setItem(RECOVERY_KEY, JSON.stringify(saved));
+    setRequestId(saved.requestId);
+    setMaskedPhone(saved.maskedPhone);
+    setDelivery(saved.delivery);
+    setResendAt(saved.resendAt);
     setMode("verify");
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -92,6 +135,7 @@ export function LoginForm() {
             }),
           },
         );
+        sessionStorage.removeItem(RECOVERY_KEY);
         setChallenge(result.challenge);
         setAccountEmail(result.email);
         setMode("reset");

@@ -71,13 +71,27 @@ const create = async (account = accounts.user) => {
 const act = async (account, ticket, action, extra = {}) => {
   const r = await call(account, "post", "/tickets/" + ticket.id + "/actions", {
     action,
-    ...(action === "assign"
-      ? { priority: ticket.priority, category: ticket.category, assetId: ticket.asset_id || null }
-      : {}),
     version: ticket.version,
     ...extra,
   }).expect(200);
   return r.body;
+};
+const classification = (ticket) => ({
+  priority: ticket.priority,
+  category: ticket.category,
+  assetId: ticket.asset_id || null,
+});
+// Helpdesk triage: handle it personally, or route it to a support group.
+const take = (ticket, helpdesk = accounts.helpdesk) =>
+  act(helpdesk, ticket, "take", classification(ticket));
+const route = (ticket, groupId, helpdesk = accounts.helpdesk) =>
+  act(helpdesk, ticket, "route", { ...classification(ticket), groupId });
+const supervisorOf = { mang: "supervisor.mang", "phan-mem": "supervisor.phanmem" };
+// technician works in "Phần mềm", technician2 in "Mạng".
+const toTechnician = async (ticket, technician = accounts.technician) => {
+  const groupId = technician === accounts.technician2 ? "mang" : "phan-mem";
+  const routed = await route(ticket, groupId);
+  return act(accounts[supervisorOf[groupId]], routed, "assign", { assigneeId: technician.id });
 };
 
 test("Authentication, CSRF, origin and server-side role checks", async () => {
@@ -217,8 +231,9 @@ test("Validation, no cross-user ticket access, and SQL parameterization", async 
     .expect((r) => assert.equal(r.body.length, 0));
 });
 test("Helpdesk resolves simple incident, only requester confirms closure, feedback persists", async () => {
-  let t = await create();
-  t = await act(accounts.admin, t, "assign", { assigneeId: accounts.helpdesk.id });
+  let t = await take(await create());
+  assert.equal(t.assignee_id, accounts.helpdesk.id);
+  assert.equal(t.group_id, null);
   await call(accounts.admin, "post", "/tickets/" + t.id + "/actions", {
     action: "confirm",
     version: t.version,
@@ -238,48 +253,98 @@ test("Helpdesk resolves simple incident, only requester confirms closure, feedba
   assert(result.body.events.some((e) => e.action === "confirm"));
   assert(result.body.solution.length > 10);
 });
-test("Admin assigns Technician, who hands off to Helpdesk before the requester confirms", async () => {
+test("Helpdesk routes to a group and its Supervisor assigns a Technician who resolves", async () => {
   let t = await create();
-  t = await act(accounts.admin, t, "assign", {
-    priority: "Trung bình",
-    category: "Phần cứng",
+  const supervisor = accounts["supervisor.phanmem"],
+    otherSupervisor = accounts["supervisor.mang"];
+  await supervisor.agent.get(`/api/tickets/${t.id}`).expect(404);
+  await accounts.helpdesk2.agent.get(`/api/tickets/${t.id}`).expect(200);
+  const queued = (await accounts.helpdesk.agent.get("/api/workspace").expect(200)).body;
+  assert(queued.notifications.some((n) => n.ticket_id === t.id && n.message.includes("phân loại")));
+  assert.deepEqual(queued.groups.map((g) => g.id).sort(), ["mang", "phan-cung", "phan-mem"]);
+  t = await act(accounts.helpdesk, t, "route", {
+    priority: "Cao",
+    category: "Phần mềm",
     assetId: null,
-    assigneeId: accounts.technician.id,
-    note: "Cần chuyên môn kỹ thuật, đã kiểm tra các bước cơ bản.",
+    groupId: "phan-mem",
   });
+  assert.equal(t.group_id, "phan-mem");
+  assert.equal(t.status, "Mới");
+  assert.equal(t.assignee_id, null);
+  assert.equal(t.classified_by, accounts.helpdesk.id);
+  assert.equal(t.routed_by, accounts.helpdesk.id);
+  await accounts.helpdesk2.agent.get(`/api/tickets/${t.id}`).expect(404);
+  await otherSupervisor.agent.get(`/api/tickets/${t.id}`).expect(404);
+  const inbox = (await supervisor.agent.get("/api/workspace").expect(200)).body;
+  assert(inbox.tickets.some((x) => x.id === t.id && x.group_name === "Phần mềm"));
+  assert(inbox.notifications.some((n) => n.ticket_id === t.id && n.message.includes("chia việc")));
+  assert(inbox.users.some((u) => u.id === accounts.technician.id));
+  assert(!inbox.users.some((u) => u.id === accounts.technician2.id));
+  const path = `/tickets/${t.id}/actions`;
+  await call(supervisor, "post", path, {
+    action: "assign",
+    version: t.version,
+    assigneeId: accounts.technician2.id,
+  }).expect(400);
+  await call(otherSupervisor, "post", path, {
+    action: "assign",
+    version: t.version,
+    assigneeId: accounts.technician2.id,
+  }).expect(404);
+  await call(supervisor, "post", path, {
+    action: "assign",
+    version: t.version,
+    assigneeId: accounts.technician.id,
+    priority: "Thấp",
+  }).expect(403);
+  await call(supervisor, "post", path, {
+    action: "resolve",
+    version: t.version,
+    note: "Trưởng nhóm không tự giải quyết.",
+  }).expect(403);
+  t = await act(supervisor, t, "assign", { assigneeId: accounts.technician.id });
+  assert.equal(t.status, "Đang xử lý");
   assert.equal(t.assignee_id, accounts.technician.id);
+  assert.equal(t.assigned_by, supervisor.id);
   t = await act(accounts.technician, t, "wait", { note: "Chờ người dùng xác minh thiết bị." });
   t = await act(accounts.technician, t, "resume");
   t = await act(accounts.technician, t, "resolve", {
-    note: "Đã cập nhật driver và kiểm tra hoạt động ổn định.",
+    note: "Đã cập nhật phần mềm và kiểm tra hoạt động ổn định.",
   });
   t = await act(accounts.user, t, "reopen", {
     note: "Sự cố vẫn xảy ra sau khi khởi động lại máy.",
   });
   assert.equal(t.status, "Đang xử lý");
-  t = await act(accounts.technician, t, "return-to-helpdesk", {
-    assigneeId: accounts.helpdesk.id,
-    note: "Cần Helpdesk phối hợp kiểm tra tại máy người dùng.",
+  assert.equal(t.assignee_id, accounts.technician.id);
+  t = await act(accounts.technician, t, "resolve", {
+    note: "Đã cài lại phần mềm và xác minh cùng người dùng.",
   });
-  assert.equal(t.assignee_id, accounts.helpdesk.id);
-  assert.equal(t.queue_role, null);
-  t = await act(accounts.helpdesk, t, "resolve", {
-    note: "Đã thay thế cáp và kiểm thử lại hoàn tất.",
-  });
+  const watched = (await supervisor.agent.get(`/api/tickets/${t.id}`).expect(200)).body;
+  assert.equal(watched.can_chat, false);
+  assert.deepEqual(watched.messages, []);
+  await call(supervisor, "post", `/tickets/${t.id}/messages`, { body: "Không tham gia." }).expect(
+    403,
+  );
   t = await act(accounts.user, t, "confirm");
-  const detail = await accounts.user.agent.get("/api/tickets/" + t.id).expect(200);
-  assert(detail.body.events.some((event) => event.action === "return-to-helpdesk"));
-  assert.equal(detail.body.events.filter((event) => event.action === "assign").length, 1);
+  assert.equal(t.status, "Đã đóng");
+  const detail = (await accounts.user.agent.get("/api/tickets/" + t.id).expect(200)).body;
+  assert.deepEqual(detail.events.map((event) => event.action).slice(0, 3), [
+    "create",
+    "route",
+    "assign",
+  ]);
 });
-test("Concurrent Admin assignment has one winner and one assignment event", async () => {
+test("Concurrent routing has one winner and one routing event", async () => {
   const t = await create();
   const results = await Promise.all(
-    [accounts.helpdesk.id, accounts.technician.id].map((assigneeId) =>
-      call(accounts.admin, "post", "/tickets/" + t.id + "/assign", {
-        assigneeId,
-        priority: t.priority,
-        category: t.category,
-        assetId: null,
+    [
+      [accounts.helpdesk, "mang"],
+      [accounts.helpdesk2, "phan-mem"],
+    ].map(([account, groupId]) =>
+      call(account, "post", "/tickets/" + t.id + "/actions", {
+        action: "route",
+        groupId,
+        ...classification(t),
         version: t.version,
       }),
     ),
@@ -289,7 +354,7 @@ test("Concurrent Admin assignment has one winner and one assignment event", asyn
     Number(
       (
         await pool.query(
-          "SELECT count(*) FROM ticket_events WHERE ticket_id=$1 AND action='assign'",
+          "SELECT count(*) FROM ticket_events WHERE ticket_id=$1 AND action='route'",
           [t.id],
         )
       ).rows[0].count,
@@ -298,202 +363,197 @@ test("Concurrent Admin assignment has one winner and one assignment event", asyn
   );
 });
 test("Disabled assignee assignment rolls back the ticket and event", async () => {
-  let t = await create();
-  t = await act(accounts.admin, t, "assign", { assigneeId: accounts.helpdesk.id });
+  let t = await route(await create(), "mang");
   await pool.query("UPDATE users SET active=false WHERE id=$1", [accounts.technician2.id]);
-  await call(accounts.admin, "post", "/tickets/" + t.id + "/assign", {
+  await call(accounts["supervisor.mang"], "post", "/tickets/" + t.id + "/assign", {
     version: t.version,
-    priority: "Trung bình",
-    category: "Phần cứng",
-    assetId: null,
     assigneeId: accounts.technician2.id,
-    note: "Cần chuyển cho kỹ thuật viên chuyên môn.",
+    note: "Giao cho kỹ thuật viên mạng.",
   }).expect(400);
-  const unchanged = await accounts.helpdesk.agent.get("/api/tickets/" + t.id).expect(200);
+  const unchanged = await accounts["supervisor.mang"].agent.get("/api/tickets/" + t.id).expect(200);
   assert.equal(unchanged.body.version, t.version);
   assert.equal(unchanged.body.events.length, 2);
   await accounts.technician2.agent.get("/api/workspace").expect(401);
   await pool.query("UPDATE users SET active=true WHERE id=$1", [accounts.technician2.id]);
 });
 test("Technician internal notes remain private; Helpdesk has no internal-note action", async () => {
-  const t = await act(accounts.admin, await create(), "assign", {
-    priority: "Trung bình",
-    category: "Phần cứng",
-    assetId: null,
-    assigneeId: accounts.technician.id,
-  });
+  const t = await toTechnician(await create());
   await call(accounts.technician, "post", "/tickets/" + t.id + "/comments", {
     body: "Ghi chú nội bộ chỉ IT được xem.",
     internal: true,
   }).expect(201);
   const user = await accounts.user.agent.get("/api/tickets/" + t.id).expect(200),
-    staff = await accounts.technician.agent.get("/api/tickets/" + t.id).expect(200);
+    staff = await accounts.technician.agent.get("/api/tickets/" + t.id).expect(200),
+    lead = await accounts["supervisor.phanmem"].agent.get("/api/tickets/" + t.id).expect(200);
   assert.equal(user.body.comments.length, 0);
   assert.equal(staff.body.comments.length, 1);
+  assert.equal(lead.body.comments.length, 0);
   await call(accounts.user, "post", "/tickets/" + t.id + "/comments", {
     body: "Xâm phạm",
     internal: true,
   }).expect(403);
-  const assignedHelpdesk = await act(accounts.admin, t, "assign", {
-    priority: "Trung bình",
-    category: "Phần cứng",
-    assetId: null,
-    assigneeId: accounts.helpdesk.id,
-  });
-  await call(accounts.helpdesk, "post", "/tickets/" + t.id + "/comments", {
+  const helpdeskTicket = await take(await create());
+  await call(accounts.helpdesk, "post", "/tickets/" + helpdeskTicket.id + "/comments", {
     body: "Không được thêm ghi chú nội bộ.",
     internal: true,
   }).expect(403);
   const helpdeskDetail = await accounts.helpdesk.agent
-    .get("/api/tickets/" + assignedHelpdesk.id)
+    .get("/api/tickets/" + helpdeskTicket.id)
     .expect(200);
   assert.equal(helpdeskDetail.body.comments.length, 0);
 });
-test("Only Admin can use general assignment; self-accept and assignee injection are forbidden", async () => {
+test("Only Helpdesk triages and only a Supervisor or Admin assigns; self-accept and injection are forbidden", async () => {
   const t = await create();
+  const path = `/tickets/${t.id}/actions`;
   for (const account of [accounts.helpdesk, accounts.technician, accounts.user]) {
     await call(account, "post", `/tickets/${t.id}/assign`, {
       version: t.version,
-      priority: "Trung bình",
-      category: "Phần cứng",
-      assetId: null,
-      assigneeId: account.id,
+      assigneeId: accounts.technician.id,
     }).expect(403);
     for (const action of ["assign", "accept", "escalate"])
-      await call(account, "post", `/tickets/${t.id}/actions`, {
+      await call(account, "post", path, {
         action,
         version: t.version,
-        priority: "Trung bình",
-        category: "Phần cứng",
-        assetId: null,
         assigneeId: accounts.technician.id,
       }).expect(403);
   }
-  for (const account of [accounts.helpdesk, accounts.technician]) {
+  for (const account of [accounts.technician, accounts.user, accounts["supervisor.phanmem"]])
+    for (const action of ["route", "take", "reject"])
+      await call(account, "post", path, {
+        action,
+        version: t.version,
+        groupId: "mang",
+        note: "Không có quyền phân loại Ticket.",
+        ...classification(t),
+      }).expect(403);
+  for (const account of [accounts.technician, accounts["supervisor.phanmem"]]) {
     await account.agent.get(`/api/tickets/${t.id}`).expect(404);
     const workspace = (await account.agent.get("/api/workspace").expect(200)).body;
     assert(!workspace.tickets.some((ticket) => ticket.id === t.id));
     assert(!workspace.events.some((event) => event.ticket_id === t.id));
-    assert(!workspace.notifications.some((notification) => notification.ticket_id === t.id));
   }
   await call(accounts.admin, "post", `/tickets/${t.id}/assign`, {
     version: t.version,
-    priority: "Trung bình",
-    category: "Phần cứng",
-    assetId: null,
-    assigneeId: accounts.user.id,
+    assigneeId: accounts.technician.id,
+  }).expect(409);
+  await call(accounts.helpdesk, "post", path, {
+    action: "route",
+    version: t.version,
+    groupId: "khong-co",
+    ...classification(t),
   }).expect(400);
-  const assigned = await act(accounts.admin, t, "assign", { assigneeId: accounts.helpdesk.id });
-  await call(accounts.helpdesk, "post", `/tickets/${t.id}/actions`, {
+  await call(accounts.helpdesk, "post", path, {
+    action: "route",
+    version: t.version,
+    groupId: "mang",
+    assigneeId: accounts.technician2.id,
+    ...classification(t),
+  }).expect(403);
+  const taken = await take(t);
+  await call(accounts.helpdesk, "post", path, {
     action: "wait",
-    version: assigned.version,
+    version: taken.version,
     note: "Đợi kiểm tra",
-    priority: "Trung bình",
-    category: "Phần cứng",
-    assetId: null,
     assigneeId: accounts.technician.id,
   }).expect(403);
   await call(accounts.helpdesk, "post", `/tickets/${t.id}/return-to-helpdesk`, {
-    version: assigned.version,
+    version: taken.version,
     note: "Không được trả ticket này.",
   }).expect(403);
-  const detail = (await accounts.admin.agent.get(`/api/tickets/${t.id}`).expect(200)).body;
-  assert.equal(detail.version, assigned.version);
-  assert.equal(detail.assignee_id, accounts.helpdesk.id);
-  assert.equal(detail.events.filter((event) => event.action === "assign").length, 1);
-});
-
-test("Technician transfers only own ticket with a reason to an active Helpdesk without reclassifying", async () => {
-  let t = await act(accounts.admin, await create(), "assign", {
-    priority: "Trung bình",
-    category: "Phần cứng",
-    assetId: null,
-    assigneeId: accounts.technician.id,
-  });
-  await call(accounts.technician2, "post", `/tickets/${t.id}/return-to-helpdesk`, {
-    version: t.version,
-    assigneeId: accounts.helpdesk.id,
-    note: "Ticket không thuộc tôi.",
-  }).expect(404);
-  await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
-    version: t.version,
-    assigneeId: accounts.helpdesk.id,
-    note: "",
+  await accounts.helpdesk2.agent.get(`/api/tickets/${t.id}`).expect(404);
+  await call(accounts.admin, "post", `/tickets/${t.id}/assign`, {
+    version: taken.version,
+    assigneeId: accounts.helpdesk2.id,
   }).expect(400);
-  await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
+  const detail = (await accounts.admin.agent.get(`/api/tickets/${t.id}`).expect(200)).body;
+  assert.equal(detail.version, taken.version);
+  assert.equal(detail.assignee_id, accounts.helpdesk.id);
+  assert.equal(detail.events.filter((event) => event.action === "take").length, 1);
+});
+test("Helpdesk rejects a duplicate with a reason; the ticket leaves every queue", async () => {
+  let t = await create();
+  const path = `/tickets/${t.id}/actions`;
+  await call(accounts.helpdesk, "post", path, {
+    action: "reject",
     version: t.version,
-    note: "Lý do chuyển hợp lệ.",
-    priority: "Trung bình",
-    category: "Phần cứng",
-    assetId: null,
+    note: "Trùng",
+  }).expect(400);
+  t = await act(accounts.helpdesk, t, "reject", {
+    note: "Trùng với yêu cầu đã gửi trước đó, đang được xử lý.",
+  });
+  assert.equal(t.status, "Đã từ chối");
+  assert(t.closed_at);
+  await accounts.helpdesk2.agent.get(`/api/tickets/${t.id}`).expect(404);
+  for (const action of ["take", "withdraw"])
+    await call(action === "take" ? accounts.helpdesk : accounts.user, "post", path, {
+      action,
+      version: t.version,
+      ...(action === "take" ? classification(t) : {}),
+    }).expect((r) => assert([404, 409].includes(r.status), String(r.status)));
+  await call(accounts.user, "post", `/tickets/${t.id}/messages`, { body: "Còn ai không?" }).expect(
+    409,
+  );
+  const seen = (await accounts.user.agent.get(`/api/tickets/${t.id}`).expect(200)).body;
+  assert.equal(seen.status, "Đã từ chối");
+  assert(seen.events.some((e) => e.action === "reject" && e.note.includes("Trùng")));
+  const notices = (await accounts.user.agent.get("/api/workspace").expect(200)).body.notifications;
+  assert(notices.some((n) => n.ticket_id === t.id && n.message.includes("từ chối")));
+});
+test("Supervisor returns a wrong-group ticket to Helpdesk with a reason, then Helpdesk re-routes", async () => {
+  let t = await toTechnician(await create(), accounts.technician2);
+  const supervisor = accounts["supervisor.mang"];
+  const handback = (account, body) =>
+    call(account, "post", `/tickets/${t.id}/return-to-helpdesk`, { version: t.version, ...body });
+  await handback(accounts.technician2, { note: "Không đúng chuyên môn mạng." }).expect(403);
+  await handback(accounts["supervisor.phanmem"], { note: "Không phải nhóm của tôi." }).expect(404);
+  await handback(supervisor, { note: "ngắn" }).expect(400);
+  await handback(supervisor, {
+    note: "Lý do trả về hợp lệ.",
     assigneeId: accounts.helpdesk.id,
   }).expect(403);
+  await handback(supervisor, {
+    note: "Lý do trả về hợp lệ.",
+    priority: "Thấp",
+    category: "Khác",
+    assetId: null,
+  }).expect(403);
   const before = t;
-  const handoff = {
-    version: t.version,
-    note: "Cần Helpdesk hỗ trợ người dùng tại văn phòng.",
-  };
-  await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, handoff).expect(
-    400,
-  );
-  await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
-    ...handoff,
-    assigneeId: accounts.technician2.id,
-  }).expect(400);
-  const inactive = randomUUID();
-  await pool.query(
-    `INSERT INTO users(id,code,name,email,password_hash,role,active)
-     SELECT $1,'NV-HD-INACTIVE','Helpdesk ngừng hoạt động','inactive-helpdesk@nexdesk.invalid',
-            password_hash,'helpdesk',false
-     FROM users WHERE id=$2`,
-    [inactive, accounts.helpdesk.id],
-  );
-  await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
-    ...handoff,
-    assigneeId: inactive,
-  }).expect(400);
-  const candidates = await accounts.technician.agent
-    .get("/api/tickets/helpdesk-assignees")
-    .expect(200);
-  assert.deepEqual(
-    candidates.body.map(({ id }) => id).sort(),
-    [accounts.helpdesk.id, accounts.helpdesk2.id].sort(),
-  );
-  assert(candidates.body.every((person) => Object.keys(person).sort().join() === "code,id,name"));
-  await accounts.user.agent.get("/api/tickets/helpdesk-assignees").expect(403);
-  const response = await call(accounts.technician, "post", `/tickets/${t.id}/return-to-helpdesk`, {
-    ...handoff,
-    assigneeId: accounts.helpdesk.id,
-  }).expect(200);
-  t = response.body;
-  await accounts.technician.agent.get(`/api/tickets/${t.id}`).expect(404);
-  await accounts.helpdesk.agent.get(`/api/tickets/${t.id}`).expect(200);
-  await accounts.helpdesk2.agent.get(`/api/tickets/${t.id}`).expect(404);
-  assert.equal(t.assignee_id, accounts.helpdesk.id);
-  assert.equal(t.queue_role, null);
-  assert.equal(t.assigned_by, accounts.technician.id);
-  assert.equal(t.status, "Đang xử lý");
+  t = (
+    await handback(supervisor, { note: "Lỗi phần mềm kế toán, không phải sự cố mạng." }).expect(200)
+  ).body;
+  assert.equal(t.group_id, null);
+  assert.equal(t.assignee_id, null);
+  assert.equal(t.status, "Mới");
   for (const key of ["priority", "category", "asset_id", "classified_by", "due_at"])
     assert.equal(t[key], before[key], key);
-  const detail = (await accounts.admin.agent.get(`/api/tickets/${t.id}`).expect(200)).body;
-  const returned = detail.events.find((event) => event.action === "return-to-helpdesk");
-  assert.equal(returned.actor_id, accounts.technician.id);
-  assert.equal(returned.assignee_id, accounts.helpdesk.id);
-  assert(returned.note.length > 10 && returned.created_at);
+  await accounts.technician2.agent.get(`/api/tickets/${t.id}`).expect(404);
+  await supervisor.agent.get(`/api/tickets/${t.id}`).expect(404);
+  await accounts.helpdesk2.agent.get(`/api/tickets/${t.id}`).expect(200);
   const received = (await accounts.helpdesk.agent.get("/api/workspace").expect(200)).body
     .notifications;
-  assert(
-    received.some((item) => item.ticket_id === t.id && item.message.includes("chuyển trực tiếp")),
-  );
-  await pool.query("DELETE FROM users WHERE id=$1", [inactive]);
+  assert(received.some((item) => item.ticket_id === t.id && item.message.includes("trả về")));
+  await call(accounts.user, "post", `/tickets/${t.id}/actions`, {
+    action: "withdraw",
+    version: t.version,
+  }).expect(409);
+  t = await route(t, "phan-mem");
+  t = await act(accounts["supervisor.phanmem"], t, "assign", {
+    assigneeId: accounts.technician.id,
+  });
+  assert.equal(t.group_id, "phan-mem");
+  assert.equal(t.assignee_id, accounts.technician.id);
+  const detail = (await accounts.admin.agent.get(`/api/tickets/${t.id}`).expect(200)).body;
+  const returned = detail.events.find((event) => event.action === "return-to-helpdesk");
+  assert.equal(returned.actor_id, supervisor.id);
+  assert(returned.note.length > 10 && returned.created_at);
 });
 
-test("Private ticket chat persists across reassignment and excludes Admin and former/unassigned staff", async () => {
+test("Private ticket chat persists across reassignment and excludes Admin, Supervisor and former/unassigned staff", async () => {
   let t = await create();
   await call(accounts.user, "post", `/tickets/${t.id}/messages`, {
     body: "Chưa có người xử lý.",
   }).expect(409);
-  t = await act(accounts.admin, t, "assign", { assigneeId: accounts.technician.id });
+  t = await toTechnician(t);
   const secret = "Nội dung hội thoại riêng " + randomUUID();
   for (const account of [accounts.user, accounts.technician])
     await call(account, "post", `/tickets/${t.id}/messages`, { body: secret + account.id }).expect(
@@ -502,12 +562,13 @@ test("Private ticket chat persists across reassignment and excludes Admin and fo
   await call(accounts.technician, "post", `/tickets/${t.id}/messages`, { body: "   " }).expect(400);
   for (const account of [
     accounts.admin,
+    accounts["supervisor.phanmem"],
     accounts.helpdesk,
     accounts.helpdesk2,
     accounts.technician2,
     accounts.user2,
   ]) {
-    const status = account === accounts.admin ? 403 : 404;
+    const status = [accounts.admin, accounts["supervisor.phanmem"]].includes(account) ? 403 : 404;
     await account.agent.get(`/api/tickets/${t.id}/messages`).expect(status);
     await call(account, "post", `/tickets/${t.id}/messages`, { body: "Không được gửi." }).expect(
       status,
@@ -521,28 +582,20 @@ test("Private ticket chat persists across reassignment and excludes Admin and fo
   assert.equal(adminDetail.can_chat, false);
   const audit = (await accounts.admin.agent.get("/api/reports").expect(200)).body;
   assert(!JSON.stringify(audit).includes(secret));
-  t = await act(accounts.technician, t, "return-to-helpdesk", {
-    assigneeId: accounts.helpdesk.id,
-    note: "Nhờ Helpdesk tiếp tục kiểm tra tài khoản người dùng.",
+  t = await act(accounts["supervisor.phanmem"], t, "return-to-helpdesk", {
+    note: "Cần Helpdesk hỗ trợ trực tiếp tài khoản người dùng.",
   });
+  await accounts.technician.agent.get(`/api/tickets/${t.id}/messages`).expect(404);
+  t = await take(t);
   const thread = (await accounts.helpdesk.agent.get(`/api/tickets/${t.id}/messages`).expect(200))
     .body;
   assert.equal(thread.length, 2);
   assert(thread.every((message) => message.author_id && message.author && message.created_at));
-  await accounts.technician.agent.get(`/api/tickets/${t.id}/messages`).expect(404);
   await call(accounts.technician, "post", `/tickets/${t.id}/messages`, {
     body: "Quyền đã hết.",
   }).expect(404);
-  t = await act(accounts.admin, t, "assign", { assigneeId: accounts.helpdesk2.id });
-  await accounts.helpdesk.agent.get(`/api/tickets/${t.id}/messages`).expect(404);
-  await call(accounts.helpdesk, "post", `/tickets/${t.id}/comments`, {
-    body: "Không còn quyền.",
-  }).expect(404);
-  assert.equal(
-    (await accounts.helpdesk2.agent.get(`/api/tickets/${t.id}/messages`).expect(200)).body.length,
-    2,
-  );
-  t = await act(accounts.helpdesk2, t, "resolve", {
+  await accounts.helpdesk2.agent.get(`/api/tickets/${t.id}/messages`).expect(404);
+  t = await act(accounts.helpdesk, t, "resolve", {
     note: "Đã kiểm tra và khắc phục hoàn tất vấn đề.",
   });
   t = await act(accounts.user, t, "confirm");
@@ -553,7 +606,7 @@ test("Private ticket chat persists across reassignment and excludes Admin and fo
 });
 
 test("End User chat supplies missing information and resumes only the assigned waiting ticket", async () => {
-  let t = await act(accounts.admin, await create(), "assign", { assigneeId: accounts.helpdesk.id });
+  let t = await take(await create());
   t = await act(accounts.helpdesk, t, "wait", { note: "Xin bổ sung thông báo lỗi." });
   await call(accounts.user, "post", `/tickets/${t.id}/messages`, {
     body: "Màn hình hiển thị lỗi kết nối máy chủ.",
@@ -640,7 +693,7 @@ test("Migration upgrades old conversations without losing internal notes and is 
         .access_level,
       "draft_public",
     );
-    assert.equal((await legacy.query("SELECT * FROM schema_versions")).rows.length, 9);
+    assert.equal((await legacy.query("SELECT * FROM schema_versions")).rows.length, 10);
   } finally {
     await legacy.end();
     await adminPool.query(`DROP SCHEMA ${legacySchema} CASCADE`);
@@ -679,14 +732,11 @@ test("Requester can withdraw a new ticket once and cannot withdraw a previously 
   assert.equal(withdrawn.status, "Đã thu hồi");
   assert.equal(withdrawn.assignee_id, null);
   await call(accounts.user, "post", path, { ...withdraw, version: withdrawn.version }).expect(409);
-  await call(accounts.admin, "post", path, {
-    action: "assign",
+  await call(accounts.helpdesk, "post", path, {
+    action: "take",
     version: withdrawn.version,
-    assigneeId: accounts.helpdesk.id,
-    priority: "Trung bình",
-    category: "Phần cứng",
-    assetId: null,
-  }).expect(409);
+    ...classification(withdrawn),
+  }).expect(404); // A withdrawn ticket leaves the Helpdesk triage queue.
   await accounts.user.agent
     .post(`/api/tickets/${ticket.id}/attachments`)
     .set("X-CSRF-Token", accounts.user.csrf)
@@ -705,43 +755,40 @@ test("Requester can withdraw a new ticket once and cannot withdraw a previously 
     ),
   );
 
-  let previouslyAssigned = await act(accounts.admin, await create(), "assign", {
-    assigneeId: accounts.technician.id,
-  });
+  let previouslyAssigned = await toTechnician(await create());
   const tryWithdraw = () =>
     call(accounts.user, "post", `/tickets/${previouslyAssigned.id}/actions`, {
       action: "withdraw",
       version: previouslyAssigned.version,
     }).expect(409);
   await tryWithdraw();
-  previouslyAssigned = await act(accounts.technician, previouslyAssigned, "return-to-helpdesk", {
-    assigneeId: accounts.helpdesk.id,
-    note: "Chuyển cho Helpdesk tiếp tục hỗ trợ.",
-  });
-  assert.equal(previouslyAssigned.status, "Đang xử lý");
-  assert.equal(previouslyAssigned.assignee_id, accounts.helpdesk.id);
+  previouslyAssigned = await act(
+    accounts["supervisor.phanmem"],
+    previouslyAssigned,
+    "return-to-helpdesk",
+    { note: "Trả về Helpdesk để phân loại lại nhóm." },
+  );
+  assert.equal(previouslyAssigned.status, "Mới");
+  assert.equal(previouslyAssigned.assignee_id, null);
   await tryWithdraw();
 });
 
-test("Withdrawal and Admin assignment cannot both succeed on the same version", async () => {
+test("Withdrawal and Helpdesk triage cannot both succeed on the same version", async () => {
   const ticket = await create();
   const path = `/tickets/${ticket.id}/actions`;
   const [withdrawn, assigned] = await Promise.all([
     call(accounts.user, "post", path, { action: "withdraw", version: ticket.version }),
-    call(accounts.admin, "post", path, {
-      action: "assign",
+    call(accounts.helpdesk, "post", path, {
+      action: "take",
       version: ticket.version,
-      assigneeId: accounts.helpdesk.id,
-      priority: "Trung bình",
-      category: "Phần cứng",
-      assetId: null,
+      ...classification(ticket),
     }),
   ]);
   assert.deepEqual([withdrawn.status, assigned.status].sort(), [200, 409]);
   const detail = (await accounts.user.agent.get(`/api/tickets/${ticket.id}`).expect(200)).body;
   assert.equal(detail.status, withdrawn.status === 200 ? "Đã thu hồi" : "Đang xử lý");
   assert.equal(
-    detail.events.filter((event) => ["assign", "withdraw"].includes(event.action)).length,
+    detail.events.filter((event) => ["take", "withdraw"].includes(event.action)).length,
     1,
   );
 });
@@ -759,7 +806,7 @@ test("Only Admin can delete a closed ticket and its dependent records; audit sur
       contentType: "text/plain",
     })
     .expect(201);
-  ticket = await act(accounts.admin, ticket, "assign", { assigneeId: accounts.technician.id });
+  ticket = await toTechnician(ticket);
   await call(accounts.user, "post", `${path}/messages`, { body: "Hội thoại cần được xóa." }).expect(
     201,
   );
@@ -844,9 +891,15 @@ test("Multiple screenshots are created atomically with the ticket and follow tic
     .expect("Content-Disposition", /^inline/);
   assert(file.body.equals(png));
   await accounts.user2.agent.get(`/api/attachments/${imageId}?inline=1`).expect(404);
-  let t = await act(accounts.admin, created.body, "assign", { assigneeId: accounts.technician.id });
+  let t = await toTechnician(created.body);
   await accounts.technician.agent.get(`/api/attachments/${imageId}?inline=1`).expect(200);
-  t = await act(accounts.admin, t, "assign", { assigneeId: accounts.helpdesk.id });
+  await accounts["supervisor.phanmem"].agent
+    .get(`/api/attachments/${imageId}?inline=1`)
+    .expect(200);
+  t = await act(accounts["supervisor.phanmem"], t, "return-to-helpdesk", {
+    note: "Helpdesk xử lý trực tiếp tại bàn người dùng.",
+  });
+  t = await take(t);
   await accounts.helpdesk.agent.get(`/api/attachments/${imageId}?inline=1`).expect(200);
   await accounts.technician.agent.get(`/api/attachments/${imageId}?inline=1`).expect(404);
   const more = await accounts.helpdesk.agent
@@ -1154,10 +1207,11 @@ test("Phone OTP recovery validates code, accepts seven characters, consumes proo
   ).rows[0];
   assert.notEqual(stored.token_hash, requestId);
   assert.notEqual(stored.otp_hash, "123456");
-  await request(app)
+  const tooSoon = await request(app)
     .post("/api/auth/password/otp/request")
     .send({ phone: account.phone })
-    .expect(200);
+    .expect(429);
+  assert.match(tooSoon.body.error, /60 giây/);
   assert.equal(
     (await pool.query("SELECT token_hash FROM password_reset_otps WHERE user_id=$1", [account.id]))
       .rows[0].token_hash,
@@ -1371,37 +1425,42 @@ test("SMS adapter reports delivery only after gateway acceptance and permits ret
     await new Promise((done) => gateway.close(done));
   }
 });
-test("Admin must explicitly classify all three fields before assignment; handler priority follows Admin", async () => {
+test("Helpdesk must explicitly classify all three fields before routing; handler priority follows Helpdesk", async () => {
   let t = await create();
-  const direct = (fields) =>
-    accounts.admin.agent
-      .post(`/api/tickets/${t.id}/assign`)
-      .set("X-CSRF-Token", accounts.admin.csrf)
-      .send({ version: t.version, assigneeId: accounts.helpdesk.id, ...fields });
-  await direct({}).expect(400);
-  await direct({ priority: "Cao", category: "Phần cứng" }).expect(400);
-  await direct({ priority: "Cao", category: "Phần cứng", assetId: "" }).expect(400);
+  const routeWith = (fields) =>
+    call(accounts.helpdesk, "post", `/tickets/${t.id}/actions`, {
+      action: "route",
+      version: t.version,
+      groupId: "phan-mem",
+      ...fields,
+    });
+  await routeWith({}).expect(400);
+  await routeWith({ priority: "Cao", category: "Phần cứng" }).expect(400);
+  await routeWith({ priority: "Cao", category: "Phần cứng", assetId: "" }).expect(400);
   assert.equal((await accounts.admin.agent.get(`/api/tickets/${t.id}`)).body.version, t.version);
-  t = (await direct({ priority: "Thấp", category: "Khác", assetId: null }).expect(200)).body;
-  assert.equal(t.classified_by, accounts.admin.id);
-  for (const account of [accounts.helpdesk, accounts.technician])
+  t = (await routeWith({ priority: "Thấp", category: "Khác", assetId: null }).expect(200)).body;
+  assert.equal(t.classified_by, accounts.helpdesk.id);
+  t = await act(accounts["supervisor.phanmem"], t, "assign", {
+    assigneeId: accounts.technician.id,
+  });
+  for (const account of [accounts.helpdesk, accounts.technician, accounts["supervisor.phanmem"]])
     await call(account, "post", `/tickets/${t.id}/actions`, {
       action: "classify",
       version: t.version,
       priority: "Khẩn cấp",
       category: "Khác",
       assetId: null,
-    }).expect(403);
+    }).expect((r) => assert([403, 404].includes(r.status), String(r.status)));
   t = await act(accounts.user, t, "classify", {
     priority: "Khẩn cấp",
     category: "Phần mềm",
     assetId: null,
   });
-  const handler = (await accounts.helpdesk.agent.get(`/api/tickets/${t.id}`).expect(200)).body;
+  const handler = (await accounts.technician.agent.get(`/api/tickets/${t.id}`).expect(200)).body;
   assert.equal(handler.priority, "Thấp");
   assert.equal(handler.category, "Khác");
   assert.equal(handler.requested_priority, "Khẩn cấp");
-  // Legacy assigned tickets may not have an Admin classifier recorded yet.
+  // Legacy assigned tickets may not have a classifier recorded yet.
   await pool.query("UPDATE tickets SET classified_by=NULL WHERE id=$1", [t.id]);
   t = await act(accounts.user, t, "classify", { priority: "Cao", category: "Khác", assetId: null });
   assert.equal(t.priority, "Thấp");
@@ -1437,7 +1496,7 @@ test("Admin configures auto-close; worker respects resolved time, manual closure
   }).expect(403);
   let policy = (await accounts.admin.agent.get("/api/settings/tickets").expect(200)).body;
   assert.equal(policy.autoCloseEnabled, false);
-  let t = await act(accounts.admin, await create(), "assign", { assigneeId: accounts.helpdesk.id });
+  let t = await take(await create());
   t = await act(accounts.helpdesk, t, "resolve", { note: "Đã khắc phục xong sự cố theo yêu cầu." });
   const future = new Date(new Date(t.resolved_at).getTime() + 2 * 60000);
   await runTicketMaintenance(pool, future);
@@ -1478,9 +1537,7 @@ test("Admin configures auto-close; worker respects resolved time, manual closure
     action: "confirm",
     version: t.version,
   }).expect(409);
-  let reopened = await act(accounts.admin, await create(), "assign", {
-    assigneeId: accounts.technician.id,
-  });
+  let reopened = await toTechnician(await create());
   reopened = await act(accounts.technician, reopened, "resolve", {
     note: "Đã hoàn tất xử lý ban đầu tại thiết bị.",
   });
@@ -1492,9 +1549,7 @@ test("Admin configures auto-close; worker respects resolved time, manual closure
     (await accounts.user.agent.get(`/api/tickets/${reopened.id}`)).body.status,
     "Đang xử lý",
   );
-  let manual = await act(accounts.admin, await create(), "assign", {
-    assigneeId: accounts.helpdesk.id,
-  });
+  let manual = await take(await create());
   manual = await act(accounts.helpdesk, manual, "resolve", {
     note: "Đã hoàn thành xử lý và xác minh kết quả.",
   });
@@ -1510,41 +1565,41 @@ test("Admin configures auto-close; worker respects resolved time, manual closure
     version: policy.version,
   }).expect(200);
 });
-test("Overdue SLA alerts notify Admin and current handler once per deadline and assignment", async () => {
-  let t = await act(accounts.admin, await create(), "assign", {
-    assigneeId: accounts.technician.id,
-  });
+test("Overdue SLA alerts the group Supervisor and handler first, then Admin four hours later, once each", async () => {
+  let t = await toTechnician(await create());
+  const supervisor = accounts["supervisor.phanmem"];
   await pool.query("UPDATE tickets SET due_at=now()-interval '1 minute' WHERE id=$1", [t.id]);
-  const count = async () =>
-    Number(
-      (
-        await pool.query(
-          "SELECT count(*) FROM notifications WHERE ticket_id=$1 AND message LIKE '%quá hạn SLA%'",
-          [t.id],
-        )
-      ).rows[0].count,
-    );
+  const recipients = async (ticket, pattern) =>
+    (
+      await pool.query("SELECT user_id FROM notifications WHERE ticket_id=$1 AND message LIKE $2", [
+        ticket.id,
+        pattern,
+      ])
+    ).rows
+      .map((row) => row.user_id)
+      .sort();
+  const first = "%đã quá hạn SLA%",
+    second = "%cần Admin can thiệp%";
   await runTicketMaintenance(pool);
-  assert.equal(await count(), 2);
   await runTicketMaintenance(pool);
-  assert.equal(await count(), 2);
-  t = await act(accounts.admin, t, "assign", {
-    assigneeId: accounts.helpdesk.id,
-    priority: "Khẩn cấp",
-    category: "Khác",
-    assetId: null,
-  });
+  assert.deepEqual(await recipients(t, first), [accounts.technician.id, supervisor.id].sort());
+  assert.deepEqual(await recipients(t, second), []);
+  const later = new Date(Date.now() + 4 * 3600000 + 60000);
+  await Promise.all([runTicketMaintenance(pool, later), runTicketMaintenance(pool, later)]);
+  assert.deepEqual(await recipients(t, second), [accounts.admin.id]);
+  assert.equal((await recipients(t, first)).length, 2);
+  const escalated = (await accounts.admin.agent.get("/api/reports").expect(200)).body.audits;
+  assert(escalated.some((a) => a.action === "sla-escalate-admin" && a.entity_id === t.id));
+  // A reopened deadline (new due date) alerts again.
   await pool.query("UPDATE tickets SET due_at=now()-interval '2 minutes' WHERE id=$1", [t.id]);
   await runTicketMaintenance(pool);
-  assert.equal(await count(), 4);
-  const rows = (
-    await pool.query(
-      "SELECT user_id FROM notifications WHERE ticket_id=$1 AND message LIKE '%quá hạn SLA%'",
-      [t.id],
-    )
-  ).rows;
-  assert(rows.some((r) => r.user_id === accounts.helpdesk.id));
-  assert(!rows.some((r) => r.user_id === accounts.user.id));
+  assert.equal((await recipients(t, first)).length, 4);
+  // A ticket that Helpdesk handles itself has no group: Admin hears at the deadline.
+  const own = await take(await create());
+  await pool.query("UPDATE tickets SET due_at=now()-interval '1 minute' WHERE id=$1", [own.id]);
+  await runTicketMaintenance(pool);
+  assert.deepEqual(await recipients(own, first), [accounts.admin.id, accounts.helpdesk.id].sort());
+  assert(!(await recipients(t, first)).includes(accounts.user.id));
 });
 test("Signed-in password change validates both passwords and requires signing in again", async () => {
   const account = await passwordAccount(),
@@ -1568,9 +1623,7 @@ test("Signed-in password change validates both passwords and requires signing in
 });
 
 test("Encrypted backup restores all records and attachments into an empty schema", async () => {
-  let deleted = await act(accounts.admin, await create(), "assign", {
-    assigneeId: accounts.helpdesk.id,
-  });
+  let deleted = await take(await create());
   deleted = await act(accounts.helpdesk, deleted, "resolve", {
     note: "Đã hoàn tất kiểm tra trước khi sao lưu.",
   });
@@ -1742,4 +1795,19 @@ test("Virtual mailbox delivers a random OTP only when switched on, and verify na
     if (previous === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previous;
   }
+});
+
+test("OTP cooldown answers the same for numbers with and without an account", async () => {
+  const ask = (phone) =>
+    request(app)
+      .post("/api/auth/password/otp/request")
+      .set("X-Forwarded-For", "198.51.100.30")
+      .send({ phone });
+  await ask("0987654000").expect(200);
+  const unknown = await ask("0987654000").expect(429);
+  const account = await passwordAccount();
+  await pool.query("DELETE FROM password_reset_otps WHERE user_id=$1", [account.id]);
+  await ask(account.phone).expect(200);
+  const known = await ask(account.phone).expect(429);
+  assert.equal(unknown.body.error, known.body.error);
 });

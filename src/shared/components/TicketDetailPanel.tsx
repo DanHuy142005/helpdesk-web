@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api, useWorkspace, useWrite } from "../api/client";
-import { TicketClassification } from "./TicketClassification";
+import { TicketClassification, TicketGroupAssignment } from "./TicketClassification";
 import { SlaWarning, AutoCloseNotice } from "./TicketSla";
 import type { TicketDetail } from "../api/types";
+import { waitingLabel } from "../api/data";
 import { StatusBadge, PriorityBadge } from "./StatusBadge";
 import { AttachmentGallery } from "./Attachments";
 import { TicketHistory } from "./TicketHistory";
@@ -32,6 +33,7 @@ export function TicketDetailPanel({ id }: { id: string }) {
   if (!ticket || !workspace) return <p>Đang tải…</p>;
   const user = workspace.user,
     owner = ticket.assignee_id === user.id;
+  // Handlers see devices and history in their incident workspace instead.
   const staff = ["helpdesk", "technician"].includes(user.role);
   const canWithdraw =
     user.role === "end-user" &&
@@ -39,8 +41,7 @@ export function TicketDetailPanel({ id }: { id: string }) {
     ticket.status === "Mới" &&
     !ticket.assignee_id &&
     !ticket.assigned_by &&
-    !ticket.accepted_at &&
-    !ticket.queue_role;
+    !ticket.accepted_at;
   const canDelete = user.role === "admin" && ticket.status === "Đã đóng";
   return (
     <div className="space-y-5">
@@ -58,12 +59,8 @@ export function TicketDetailPanel({ id }: { id: string }) {
         </p>
         <p className="text-sm text-muted-foreground">
           {ticket.requester} · {ticket.department} · Phụ trách:{" "}
-          {ticket.assignee ||
-            (ticket.status === "Đã thu hồi"
-              ? "—"
-              : ticket.queue_role === "helpdesk"
-                ? "Chờ Admin phân công Helpdesk"
-                : "Chờ Admin phân công")}
+          {ticket.assignee || waitingLabel(ticket)}
+          {ticket.group_name && ` · Nhóm ${ticket.group_name}`}
         </p>
         <p className="text-xs text-muted-foreground">
           Ngày gửi: {new Date(ticket.created_at).toLocaleString("vi-VN")}
@@ -86,9 +83,10 @@ export function TicketDetailPanel({ id }: { id: string }) {
       {canWithdraw && <TicketLifecycleAction ticket={ticket} action="withdraw" />}
       {canDelete && <TicketLifecycleAction ticket={ticket} action="delete" />}
       <TicketClassification key={ticket.id + ticket.version} ticket={ticket} />
+      <TicketGroupAssignment key={"g" + ticket.id + ticket.version} ticket={ticket} />
+      <ReturnToHelpdesk key={"r" + ticket.id + ticket.version} ticket={ticket} />
       {user.role === "technician" && owner && (
         <>
-          <ReturnToHelpdesk ticket={ticket} compact />
           <section className="space-y-3">
             <h3 className="font-bold">Ghi chú nội bộ</h3>
             <ul className="space-y-2">

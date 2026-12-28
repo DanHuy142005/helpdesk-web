@@ -53,7 +53,7 @@ export function AutoCloseNotice({ ticket }: { ticket: ApiTicket }) {
 export function OverdueNotice() {
   const { data } = useWorkspace(),
     actions = useActions();
-  if (!data || !["helpdesk", "technician"].includes(data.user.role)) return null;
+  if (!data || !["helpdesk", "technician", "supervisor"].includes(data.user.role)) return null;
   const count = data.tickets.filter((ticket) => isOverdue(ticket, data.serverTime)).length;
   if (!count) return null;
   return (
